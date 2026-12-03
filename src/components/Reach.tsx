@@ -3,6 +3,10 @@ import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { readCssColor } from "./ui";
 
 /* ================================================================== *
@@ -30,9 +34,10 @@ const cr = (p0: number, p1: number, p2: number, p3: number, t: number) =>
  *  stations along the length (z: rear -2.4  →  nose +2.4, metres)
  *    w  = half width at the beltline     yt = roof/hood height
  *    yg = beltline (window base) height  rw = half width of the top
- *    yb = underbody height
+ *    yb = underbody height            d  = how far the hood centre sits below
+ *                                         the fender crowns (front only)
  * ================================================================== */
-type St = { z: number; w: number; yt: number; yg: number; rw: number; yb: number };
+type St = { z: number; w: number; yt: number; yg: number; rw: number; yb: number; d?: number };
 const ST: St[] = [
   { z: -2.4, w: 0.96, yt: 0.88, yg: 0.8, rw: 0.78, yb: 0.26 },
   { z: -2.1, w: 1.0, yt: 0.92, yg: 0.84, rw: 0.82, yb: 0.18 },
@@ -43,9 +48,10 @@ const ST: St[] = [
   { z: 0.05, w: 0.99, yt: 1.13, yg: 0.79, rw: 0.5, yb: 0.12 },
   { z: 0.5, w: 1.0, yt: 1.05, yg: 0.8, rw: 0.56, yb: 0.12 },
   { z: 0.9, w: 1.01, yt: 0.95, yg: 0.83, rw: 0.74, yb: 0.12 },
-  { z: 1.35, w: 1.02, yt: 0.88, yg: 0.84, rw: 0.84, yb: 0.12 },
-  { z: 1.85, w: 0.95, yt: 0.72, yg: 0.69, rw: 0.8, yb: 0.13 },
-  { z: 2.4, w: 0.7, yt: 0.46, yg: 0.44, rw: 0.6, yb: 0.2 },
+  { z: 1.35, w: 1.02, yt: 0.86, yg: 0.82, rw: 0.85, yb: 0.12, d: 0.05 },
+  { z: 1.85, w: 0.99, yt: 0.68, yg: 0.64, rw: 0.84, yb: 0.12, d: 0.09 },
+  { z: 2.2, w: 0.91, yt: 0.5, yg: 0.47, rw: 0.79, yb: 0.13, d: 0.08 },
+  { z: 2.4, w: 0.8, yt: 0.35, yg: 0.33, rw: 0.7, yb: 0.16, d: 0.05 },
 ];
 
 /* wheel arches: the lower body is cut back to an inner well wherever a wheel sits */
@@ -86,12 +92,14 @@ function stAt(z: number): St {
   const f = (k: "w" | "yt" | "yg" | "rw" | "yb") => cr(p0[k], p1[k], p2[k], p3[k], t);
   const w = f("w");
   const yg = f("yg");
-  return { z: zc, w, yg, yt: Math.max(f("yt"), yg + 0.012), rw: Math.min(f("rw"), w - 0.02), yb: f("yb") };
+  const d = Math.max(0, cr(p0.d ?? 0, p1.d ?? 0, p2.d ?? 0, p3.d ?? 0, t));
+  return { z: zc, w, yg, yt: Math.max(f("yt"), yg + 0.012), rw: Math.min(f("rw"), w - 0.02), yb: f("yb"), d };
 }
 
 /** raw control polyline of a half cross-section, bottom-centre → over the shoulder → top-centre */
 function halfRaw(s: St): [number, number][] {
   const { z, yt, yg, rw, yb } = s;
+  const d = s.d ?? 0;
   const w = s.w + flareAt(z); // fenders swell over the wheels
   const h = yt - yg;
   const xs = (y: number) => w * (0.84 + 0.16 * Math.sin(clamp((y - yb) / 0.14) * Math.PI * 0.5));
@@ -112,7 +120,8 @@ function halfRaw(s: St): [number, number][] {
     const y = y0 + ((y1 - y0) * k) / (SIDE_K - 1);
     out.push([xs(y), y]);
   }
-  out.push([w - (w - rw) * 0.18, yg + h * 0.22], [w - (w - rw) * 0.55, yg + h * 0.62], [rw, yt - 0.015], [rw * 0.55, yt], [0, yt]);
+  // over the front wheels the crown stays high and the hood centre drops away between them
+  out.push([w - (w - rw) * 0.18, yg + h * 0.22], [w - (w - rw) * 0.55, yg + h * 0.62], [rw, yt - 0.015], [rw * 0.55, yt - d * 0.8], [0, yt - d]);
   return out;
 }
 
@@ -227,7 +236,9 @@ const slopeAt = (z: number, x: number) => (surfY(z + 0.05, x) - surfY(z - 0.05, 
 type V3 = [number, number, number];
 type KeyDef = { t: number; p: V3; e?: V3; s?: number; back?: boolean };
 type Key = { t: number; p: THREE.Vector3; q: THREE.Quaternion; s: number; back?: boolean };
-type Part = { o: THREE.Object3D; keys: Key[] };
+/** which rigid group a part rides with while the robot kneels: upper body, thigh, shin, or a planted foot */
+type Tag = "U" | "T" | "S" | "F";
+type Part = { o: THREE.Object3D; keys: Key[]; tag?: Tag; w0: number; w1: number };
 
 const mk = (k: KeyDef): Key => ({
   t: k.t,
@@ -263,17 +274,20 @@ const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const PI = Math.PI;
 
 /* moments where a joint seats: sparks + steam + a small camera kick (machine-local coords) */
-type Lock = { p: number; x: number; y: number; z: number; mirror: boolean; kick: number; power?: boolean };
+type Lock = { p: number; x: number; y: number; z: number; mirror: boolean; kick: number; power?: boolean; tag?: Tag };
 const LOCKS: Lock[] = [
   { p: 0.11, x: 1.05, y: 0.85, z: 0.35, mirror: true, kick: 0.25 }, // doors swing up
   { p: 0.28, x: 1.3, y: 0.6, z: 1.35, mirror: true, kick: 0.3 }, // front wheels release
   { p: 0.3, x: 1.3, y: 0.6, z: -1.35, mirror: true, kick: 0.3 }, // rear wheels release
-  { p: 0.48, x: 0, y: 3.0, z: 0.4, mirror: false, kick: 0.45 }, // chassis splits
-  { p: 0.62, x: 0, y: 4.9, z: 1.2, mirror: false, kick: 0.5 }, // chest plate seats
-  { p: 0.66, x: 1.86, y: 5.2, z: 0.1, mirror: true, kick: 0.4 }, // shoulders
-  { p: 0.7, x: 0.8, y: 1.5, z: 0.55, mirror: true, kick: 0.4 }, // knees
-  { p: 0.76, x: 0.6, y: 0.2, z: 0.35, mirror: true, kick: 0.5 }, // feet plant
-  { p: 0.94, x: 0, y: 6.0, z: 0.1, mirror: false, kick: 0.6, power: true }, // head online
+  { p: 0.48, x: 0, y: 3.0, z: 0.4, mirror: false, kick: 0.45, tag: "U" }, // chassis splits
+  { p: 0.62, x: 0, y: 4.9, z: 1.2, mirror: false, kick: 0.5, tag: "U" }, // chest plate seats
+  { p: 0.66, x: 1.86, y: 5.2, z: 0.1, mirror: true, kick: 0.4, tag: "U" }, // shoulders
+  { p: 0.7, x: 0.8, y: 1.5, z: 0.55, mirror: true, kick: 0.4, tag: "S" }, // knees
+  { p: 0.76, x: 0.6, y: 0.2, z: 0.35, mirror: true, kick: 0.5, tag: "F" }, // feet plant, toes slam down
+  { p: 0.92, x: 0.6, y: 1.6, z: 0.45, mirror: true, kick: 0.55, tag: "S" }, // knees straighten and lock
+  { p: 0.92, x: 0.6, y: 0.08, z: 0.3, mirror: true, kick: 0, tag: "F" }, // weight comes onto the feet
+  { p: 0.94, x: 0, y: 6.0, z: 0.1, mirror: false, kick: 0.6, power: true, tag: "U" }, // head online
+  { p: 0.985, x: 0, y: 6.05, z: 0.55, mirror: false, kick: 0.15, tag: "U" }, // battle mask seals
 ];
 
 /* camera stations: azimuth, radius, height, look-at height — Catmull-Rom between them */
@@ -284,8 +298,9 @@ const CAMS: Cam[] = [
   { p: 0.3, a: 0.35, r: 8.2, h: 2.1, ly: 1.5 },
   { p: 0.5, a: -0.6, r: 10.2, h: 3.2, ly: 2.6 },
   { p: 0.72, a: -0.2, r: 12.6, h: 3.6, ly: 3.0 },
-  { p: 0.9, a: 0.05, r: 14.2, h: 3.0, ly: 3.2 },
-  { p: 1, a: 0.12, r: 14.8, h: 2.5, ly: 3.4 },
+  { p: 0.84, a: 0.34, r: 12.6, h: 2.5, ly: 2.9 },
+  { p: 0.93, a: 0.1, r: 13.4, h: 1.6, ly: 3.2 },
+  { p: 1, a: 0.16, r: 14.6, h: 1.05, ly: 3.5 },
 ];
 function camAt(p: number) {
   let i = 0;
@@ -299,8 +314,8 @@ function camAt(p: number) {
   return { a: f("a"), r: Math.max(6, f("r")), h: f("h"), ly: f("ly") };
 }
 
-const STEPS = ["VEHICLE", "DOORS OPEN", "WHEELS OUT", "CHASSIS SPLIT", "LIMBS LOCK", "HEAD ONLINE", "MECH ONLINE"];
-const STEP_AT = [0, 0.06, 0.2, 0.42, 0.6, 0.86, 0.95];
+const STEPS = ["VEHICLE", "DOORS OPEN", "WHEELS OUT", "CHASSIS SPLIT", "LIMBS LOCK", "RISING", "HEAD ONLINE", "MECH ONLINE"];
+const STEP_AT = [0, 0.06, 0.2, 0.42, 0.6, 0.8, 0.9, 0.97];
 
 /* ================================================================== *
  *  small hud row
@@ -335,8 +350,9 @@ export default function Reach() {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    // Khronos PBR Neutral: keeps the paint its true colour instead of ACES's yellow shift, like a product render
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 0.85;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -393,7 +409,25 @@ export default function Reach() {
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 120);
     const lookAt = new THREE.Vector3();
 
-    const key = new THREE.DirectionalLight(0xffe6d0, 3.2);
+    // post: a restrained bloom. The composer works in linear HDR, so the threshold sits above anything the
+    // paint or clearcoat reflects, and the input is clamped so a pin-point specular glint can't flare into a halo.
+    // Only the lamps, eyes, the core and sparks are bright enough to glow.
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.3, 2.4);
+    (bloom.highPassUniforms as Record<string, THREE.IUniform>).smoothWidth.value = 1.2;
+    bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace(
+      "vec4 texel = texture2D( tDiffuse, vUv );",
+      "vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = min( texel.rgb, vec3( 4.0 ) );",
+    ).replace(
+      // brightest channel rather than luminance, so red tail lamps and the orange core can glow too
+      "float v = luminance( texel.xyz );",
+      "float v = max( texel.r, max( texel.g, texel.b ) );",
+    );
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    const key = new THREE.DirectionalLight(0xffe6d0, 2.6);
     key.position.set(7, 11, 8);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -408,21 +442,33 @@ export default function Reach() {
     const rimLight = new THREE.PointLight(0xff6b00, 30, 26, 2);
     rimLight.position.set(-6, 3.5, -5);
     scene.add(rimLight);
-    const kicker = new THREE.PointLight(0xffd9a0, 14, 20, 2);
+    const kicker = new THREE.PointLight(0xffd9a0, 8, 20, 2);
     kicker.position.set(6, 1.8, 4);
     scene.add(kicker);
 
     /* ---------------- materials ---------------- */
+    // Deep metallic paint: the base sits darker than the interface accent (a bright UI orange reads as plastic
+    // on a car body) and the clearcoat supplies the highlights.
+    const PAINT_DEPTH = 0.55;
     const paint = new THREE.MeshPhysicalMaterial({
-      color: 0xff6b00,
-      metalness: 0.62,
-      roughness: 0.32,
+      color: new THREE.Color(0xff6b00).multiplyScalar(PAINT_DEPTH),
+      metalness: 0.45,
+      roughness: 0.38,
       clearcoat: 1,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 1.25,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 0.95,
       side: THREE.DoubleSide,
     });
-    const roofPaint = paint.clone();
+    // piano-black roof and pillars: the two-tone look of a current supercar
+    const roofPaint = new THREE.MeshPhysicalMaterial({
+      color: 0x050505,
+      metalness: 0.3,
+      roughness: 0.2,
+      clearcoat: 1,
+      clearcoatRoughness: 0.07,
+      envMapIntensity: 1.3,
+      side: THREE.DoubleSide,
+    });
     roofPaint.polygonOffset = true;
     roofPaint.polygonOffsetFactor = -4;
     roofPaint.polygonOffsetUnits = -4;
@@ -434,22 +480,23 @@ export default function Reach() {
     const glass = new THREE.MeshPhysicalMaterial({
       color: 0x0b1315,
       metalness: 0,
-      roughness: 0.02,
+      roughness: 0.05,
       transparent: true,
       opacity: 0.4,
       side: THREE.DoubleSide,
       envMapIntensity: 2.4,
-      clearcoat: 1,
-      clearcoatRoughness: 0,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
     const black = new THREE.MeshStandardMaterial({ color: 0x030303, metalness: 0.2, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-    // lamp internals read as plastic now — no self-emission, so the studio lights do all the work
-    const lightWhite = new THREE.MeshStandardMaterial({ color: 0xd8d4cb, metalness: 0.1, roughness: 0.35 });
-    const lightRed = new THREE.MeshStandardMaterial({ color: 0x7c1710, metalness: 0.1, roughness: 0.4 });
+    // lit LED signatures: daytime running lights up front, a lit tail bar behind (the only things bright enough to bloom)
+    const drl = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e2, emissiveIntensity: 4.6, roughness: 0.3 });
+    const lightRed = new THREE.MeshStandardMaterial({ color: 0x7c1710, emissive: 0xff1a10, emissiveIntensity: 2.1, metalness: 0.1, roughness: 0.4 });
+    // smoked lamp glass and duct surrounds: laid on with `conform`, which lifts them clear of the paint, so no depth offset
+    const gloss = new THREE.MeshPhysicalMaterial({ color: 0x030303, metalness: 0.4, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 });
+    const matteBlack = new THREE.MeshStandardMaterial({ color: 0x050505, metalness: 0.1, roughness: 0.75 });
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd27a, emissiveIntensity: 5, roughness: 0.3 });
     const caliper = new THREE.MeshStandardMaterial({ color: 0xc21b12, metalness: 0.4, roughness: 0.4 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x2f2f31, metalness: 1, roughness: 0.3 });
@@ -612,6 +659,62 @@ export default function Reach() {
       return mesh;
     };
 
+    // a flat slab from a plan-view outline [x, z]: top face at y = 0, thickness going down
+    const slabGeo = (pts: [number, number][], depth: number) => {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z))), { depth, bevelEnabled: false });
+      g.rotateX(PI / 2);
+      return g;
+    };
+
+    // A thin skin laid onto the body's upper surface, so lamps, ducts and louvres sit flush on the curved
+    // panels instead of floating as flat slabs. outline(u, v) maps the unit square to world (x, z).
+    const conform = (g: THREE.Group, outline: (u: number, v: number) => [number, number], m: THREE.Material, lift = 0.004, nu = 12, nv = 6) => {
+      const c = g.userData.c as THREE.Vector3;
+      const geo = new THREE.PlaneGeometry(1, 1, nu, nv);
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const [x, z] = outline(pos.getX(i) + 0.5, 0.5 - pos.getY(i));
+        pos.setXYZ(i, x - c.x, surfY(z, x) + lift - c.y, z - c.z);
+      }
+      geo.computeVertexNormals();
+      // a mirrored outline winds the other way: flip it so the skin always faces up
+      if ((geo.attributes.normal as THREE.BufferAttribute).getY(0) < 0) {
+        const idx = geo.index!;
+        for (let i = 0; i < idx.count; i += 3) {
+          const a = idx.getX(i + 1);
+          idx.setX(i + 1, idx.getX(i + 2));
+          idx.setX(i + 2, a);
+        }
+        geo.computeVertexNormals();
+      }
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.receiveShadow = true;
+      g.add(mesh);
+      return mesh;
+    };
+    // four-corner patch: a = inner-front, b = outer-front, c = outer-back, d = inner-back
+    const quad = (a: [number, number], b: [number, number], c: [number, number], d: [number, number]) => (u: number, v: number): [number, number] => [
+      mix(mix(a[0], b[0], u), mix(d[0], c[0], u), v),
+      mix(mix(a[1], b[1], u), mix(d[1], c[1], u), v),
+    ];
+    // a constant-width strip following a plan-view polyline (x, z)
+    const strip = (pts: [number, number][], width: number) => {
+      const len = [0];
+      for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const total = len[len.length - 1];
+      return (u: number, v: number): [number, number] => {
+        const s = u * total;
+        let i = 0;
+        while (i < pts.length - 2 && s > len[i + 1]) i++;
+        const k = (s - len[i]) / (len[i + 1] - len[i] || 1);
+        const dx = pts[i + 1][0] - pts[i][0];
+        const dz = pts[i + 1][1] - pts[i][1];
+        const n = Math.hypot(dx, dz) || 1;
+        const off = (v - 0.5) * width;
+        return [pts[i][0] + dx * k - (dz / n) * off, pts[i][1] + dz * k + (dx / n) * off];
+      };
+    };
+
     const rbox = (w: number, h: number, d: number, m: THREE.Material, r = 0.035) => {
       const rad = Math.max(0.004, Math.min(r, Math.min(w, h, d) / 2 - 0.002));
       const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, rad), m);
@@ -667,9 +770,10 @@ export default function Reach() {
     const machine = new THREE.Group();
     scene.add(machine);
     const parts: Part[] = [];
-    const reg = (o: THREE.Object3D, keys: KeyDef[]) => {
+    // w0..w1: the stretch of the timeline over which a part blends into the kneeling pose (default: its final move)
+    const reg = (o: THREE.Object3D, keys: KeyDef[], tag?: Tag, w0?: number) => {
       machine.add(o);
-      const part: Part = { o, keys: keys.map(mk) };
+      const part: Part = { o, keys: keys.map(mk), tag, w0: w0 ?? keys[Math.max(0, keys.length - 2)].t, w1: keys[keys.length - 1].t };
       parts.push(part);
       evalPart(part, 0);
       return part;
@@ -682,15 +786,15 @@ export default function Reach() {
       const spin = new THREE.Group();
       const hw = width / 2;
       const prof = [
-        [0.235, -hw * 0.96],
-        [0.3, -hw],
-        [0.345, -hw * 0.86],
-        [0.362, -hw * 0.55],
+        [0.266, -hw * 0.96],
+        [0.312, -hw],
+        [0.349, -hw * 0.88],
+        [0.363, -hw * 0.55],
         [0.366, 0],
-        [0.362, hw * 0.55],
-        [0.345, hw * 0.86],
-        [0.3, hw],
-        [0.235, hw * 0.96],
+        [0.363, hw * 0.55],
+        [0.349, hw * 0.88],
+        [0.312, hw],
+        [0.266, hw * 0.96],
       ].map(([r, y]) => new THREE.Vector2(r, y));
       const tireGeo = new THREE.LatheGeometry(prof, 44);
       tireGeo.rotateZ(PI / 2);
@@ -698,53 +802,47 @@ export default function Reach() {
       tire.castShadow = true;
       spin.add(tire);
       // open rim barrel (double-sided) so the brake disc and caliper are visible between the spokes
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, width * 0.86, 44, 1, true), barrelMat);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.268, 0.268, width * 0.86, 48, 1, true), barrelMat);
       barrel.rotation.z = PI / 2;
       spin.add(barrel);
       // polished outer lip
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.243, 0.011, 8, 56), steel);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.012, 8, 64), steel);
       lip.rotation.y = PI / 2;
       lip.position.x = hw * 0.8;
       spin.add(lip);
-      // five Y-spokes: each pair converges on the hub
-      for (let i = 0; i < 5; i++) {
-        for (const off of [-0.17, 0.17]) {
-          const a = (i / 5) * PI * 2 + off;
-          const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.19, 0.03), rimMat);
-          spoke.position.set(hw * 0.7, Math.cos(a) * 0.14, Math.sin(a) * 0.14);
-          spoke.rotation.x = a - off * 0.9;
+      // ten forged twin spokes, each pair converging on the hub
+      const spokeGeo = new THREE.BoxGeometry(0.022, 0.205, 0.022);
+      for (let i = 0; i < 10; i++) {
+        for (const off of [-0.06, 0.06]) {
+          const a = (i / 10) * PI * 2 + off;
+          const spoke = new THREE.Mesh(spokeGeo, rimMat);
+          spoke.position.set(hw * 0.7, Math.cos(a) * 0.16, Math.sin(a) * 0.16);
+          spoke.rotation.x = a - off * 0.7;
           spoke.castShadow = true;
           spin.add(spoke);
         }
       }
-      const cap = cyl(0.06, 0.07, 0.05, rimMat, 20);
+      const cap = cyl(0.062, 0.07, 0.05, rimMat, 24);
       cap.rotation.z = PI / 2;
       cap.position.x = hw * 0.72;
       spin.add(cap);
-      const hub = cyl(0.035, 0.035, 0.07, steel, 6);
+      // centre-lock nut
+      const hub = cyl(0.045, 0.045, 0.07, steel, 6);
       hub.rotation.z = PI / 2;
       hub.position.x = hw * 0.8;
       spin.add(hub);
-      // five lug bolts around the centre cap
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * PI * 2 + 0.3;
-        const bolt = cyl(0.011, 0.011, 0.03, steel, 6);
-        bolt.rotation.z = PI / 2;
-        bolt.position.set(hw * 0.76, Math.cos(a) * 0.045, Math.sin(a) * 0.045);
-        spin.add(bolt);
-      }
       g.add(spin);
       spinners.push(spin);
       // big drilled disc sits behind the spokes and turns with the wheel
-      const disc = cyl(0.218, 0.218, 0.032, discMat, 48);
+      const disc = cyl(0.236, 0.236, 0.032, discMat, 48);
       disc.rotation.z = PI / 2;
       disc.position.x = hw * 0.12;
       spin.add(disc);
-      const cal = rbox(0.1, 0.14, 0.2, caliper, 0.02);
-      cal.position.set(hw * 0.12, 0.17, 0.02);
+      const cal = rbox(0.1, 0.15, 0.24, caliper, 0.02);
+      cal.position.set(hw * 0.12, 0.185, 0.02);
       g.add(cal);
-      const brembo = box(0.104, 0.03, 0.12, black);
-      brembo.position.set(hw * 0.12, 0.17, 0.02);
+      const brembo = box(0.104, 0.03, 0.14, black);
+      brembo.position.set(hw * 0.12, 0.185, 0.02);
       g.add(brembo);
       return g;
     };
@@ -759,54 +857,77 @@ export default function Reach() {
     const nose = makeGroup(cNose);
     shell(nose, loft(1.6, 2.4, "full", true), paint);
     seam(nose, 1.6);
-    put(nose, box(1.5, 0.03, 0.55, carbon), 0, 0.135, 2.28);
-    put(nose, box(0.5, 0.11, 0.04, grille), 0, 0.29, 2.405);
+    // carbon splitter cut to the nose's plan shape, standing proud of the tip
+    const splitter = new THREE.Mesh(
+      slabGeo(
+        [
+          [-0.8, 1.98],
+          [0.8, 1.98],
+          [0.86, 2.3],
+          [0.72, 2.5],
+          [-0.72, 2.5],
+          [-0.86, 2.3],
+        ],
+        0.026
+      ),
+      carbon
+    );
+    splitter.castShadow = true;
+    put(nose, splitter, 0, 0.16, 0);
+    // fascia: a central intake and two big corner intakes, split by painted blades
+    const intake = (pts: [number, number][]) => {
+      const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+      put(nose, new THREE.Mesh(new THREE.ShapeGeometry(sh), grille), 0, 0, 2.403);
+    };
+    intake([
+      [-0.26, 0.18],
+      [0.26, 0.18],
+      [0.29, 0.245],
+      [0.2, 0.268],
+      [-0.2, 0.268],
+      [-0.29, 0.245],
+    ]);
     for (const sx of [-1, 1]) {
-      const lz = 1.86;
-      const ly = surfY(lz, 0.62) + 0.006;
-      const tilt = -Math.atan(slopeAt(lz, 0.62));
-      // recessed black housing under the Y-shaped lamp
-      const housing = box(0.46, 0.006, 0.36, black);
-      housing.position.set(0.6 * sx - cNose.x, ly - 0.004 - cNose.y, lz - cNose.z);
-      housing.rotation.x = tilt;
-      nose.add(housing);
-      const y = yLight(lightWhite, 0.36);
-      y.position.set(0.62 * sx - cNose.x, ly - cNose.y, lz - cNose.z);
-      y.rotation.x = tilt;
-      y.scale.x = sx;
-      nose.add(y);
-      // lamp internals + clear outer lens, in the tilted plane of the housing
-      const lamp = new THREE.Group();
-      lamp.position.set(0.6 * sx - cNose.x, ly - cNose.y, lz - cNose.z);
-      lamp.rotation.x = tilt;
-      const outer = rbox(0.5, 0.03, 0.4, lensMat, 0.012);
-      outer.position.y = 0.024;
-      outer.castShadow = false;
-      lamp.add(outer);
-      for (const [px, pz, pr] of [
-        [-0.12 * sx, 0.06, 0.04],
-        [0.06 * sx, 0.1, 0.028],
-      ] as [number, number, number][]) {
-        const proj = cyl(pr, pr, 0.022, lightWhite, 24);
-        proj.position.set(px, 0.009, pz);
-        lamp.add(proj);
-        const bezel = new THREE.Mesh(new THREE.TorusGeometry(pr * 1.18, pr * 0.16, 8, 28), steel);
-        bezel.rotation.x = PI / 2;
-        bezel.position.set(px, 0.016, pz);
-        lamp.add(bezel);
+      intake(
+        (
+          [
+            [0.35, 0.18],
+            [0.67, 0.18],
+            [0.75, 0.24],
+            [0.71, 0.29],
+            [0.4, 0.285],
+          ] as [number, number][]
+        ).map(([x, y]) => [x * sx, y] as [number, number])
+      );
+      const mx = (pts: [number, number][]) => pts.map(([x, z]) => [x * sx, z] as [number, number]);
+      // slim smoked headlight along the leading edge, swept back at the outer corner
+      const [a, b, c, d] = mx([
+        [0.3, 2.355],
+        [0.77, 2.33],
+        [0.79, 2.205],
+        [0.37, 2.275],
+      ]);
+      conform(nose, quad(a, b, c, d), gloss, 0.004, 14, 4);
+      // chrome projector modules behind the smoked glass
+      for (const u of [0.42, 0.55, 0.68]) {
+        const [px, pz] = quad(a, b, c, d)(u, 0.55);
+        conform(nose, quad([px - 0.024 * sx, pz + 0.018], [px + 0.024 * sx, pz + 0.016], [px + 0.024 * sx, pz - 0.016], [px - 0.024 * sx, pz - 0.014]), steel, 0.0065, 2, 2);
       }
-      nose.add(lamp);
-      // corner intakes and canards
-      put(nose, box(0.3, 0.12, 0.05, grille), 0.44 * sx, 0.27, 2.395);
-      const canard = box(0.26, 0.012, 0.12, carbon);
-      canard.rotation.z = -0.3 * sx;
-      put(nose, canard, 0.74 * sx, 0.26, 2.15);
+      // LED daytime-running blade: along the front edge, then down the outer corner
+      conform(nose, strip(mx([[0.33, 2.338], [0.755, 2.316], [0.772, 2.225]]), 0.017), drl, 0.008, 18, 1);
+      // carbon winglets on the front corners
+      const canard = box(0.24, 0.012, 0.14, carbon);
+      canard.rotation.z = -0.25 * sx;
+      put(nose, canard, 0.86 * sx, 0.25, 2.18);
     }
+    // hood duct: hot air from the front radiators exits through the valley between the fenders
+    conform(nose, quad([-0.17, 2.05], [0.17, 2.05], [0.27, 1.74], [-0.27, 1.74]), gloss, 0.004, 8, 6);
+    for (const fx of [-0.09, 0, 0.09]) conform(nose, quad([fx - 0.008, 2.04], [fx + 0.008, 2.04], [fx * 1.55 + 0.008, 1.75], [fx * 1.55 - 0.008, 1.75]), paint, 0.0065, 1, 6);
     reg(nose, [
       { t: 0, p: [0, 0.6, 2.0] },
       { t: 0.24, p: [0, 1.4, 2.6], e: [-0.25, 0, 0] },
       { t: 0.6, p: [0, 3.75, 0.95], e: [PI / 2, 0, 0], back: true },
-    ]);
+    ], "U");
 
     // HOOD — vents, front arches, windscreen
     const hood = makeGroup(cHood);
@@ -816,18 +937,20 @@ export default function Reach() {
     bulkhead(hood, 0.925);
     seam(hood, 0.55);
     for (const sx of [-1, 1]) {
-      const y = surfY(1.15, 0.3 * sx) + 0.005;
-      const v = box(0.26, 0.012, 0.34, black);
-      v.position.set(0.3 * sx - cHood.x, y - cHood.y, 1.15 - cHood.z);
-      v.rotation.x = -Math.atan(slopeAt(1.15, 0.3 * sx));
-      hood.add(v);
+      // louvred vents on the fender crowns, over the front wheels
+      const L = (x: number, z: number): [number, number] => [x * sx, z];
+      conform(hood, quad(L(0.56, 1.52), L(0.8, 1.52), L(0.8, 1.16), L(0.56, 1.16)), matteBlack, 0.004, 6, 8);
+      for (let k = 0; k < 7; k++) {
+        const z = 1.49 - k * 0.05;
+        conform(hood, quad(L(0.57, z), L(0.79, z), L(0.79, z - 0.022), L(0.57, z - 0.022)), paint, 0.0065, 6, 1);
+      }
       put(hood, new THREE.Mesh(linerGeo(), linerMat), 0.88 * sx, WHEEL_Y, 1.35);
     }
     reg(hood, [
       { t: 0, p: [0, 0.6, 1.075] },
       { t: 0.22, p: [0, 1.5, 1.6], e: [-0.3, 0, 0] },
       { t: 0.62, p: [0, 4.95, 0.85], e: [PI / 2, 0, 0], back: true },
-    ]);
+    ], "U");
 
     // CABIN — glass, painted roof, side intakes
     const cabin = makeGroup(cCabin);
@@ -889,7 +1012,7 @@ export default function Reach() {
       { t: 0, p: [0, 0.6, -0.175] },
       { t: 0.2, p: [0, 1.3, -0.5], e: [0.15, 0, 0] },
       { t: 0.66, p: [0, 4.75, -1.0], e: [-PI / 2, 0, 0], back: true },
-    ]);
+    ], "U");
 
     // REAR — engine cover louvres, hex tail lights, exhaust, diffuser, spoiler, rear arches
     const rear = makeGroup(cRear);
@@ -933,7 +1056,7 @@ export default function Reach() {
       { t: 0, p: [0, 0.6, -1.65] },
       { t: 0.28, p: [0, 1.5, -2.4], e: [0.25, 0, 0] },
       { t: 0.68, p: [0, 2.75, -0.75], e: [-PI / 2, 0, 0], back: true },
-    ]);
+    ], "U");
 
     /* ===== scissor doors → forearm plates ===== */
     const doorGeo = (sign: 1 | -1) => {
@@ -967,7 +1090,7 @@ export default function Reach() {
         { t: 0.1, p: add3(cp, [0.18 * sx, 0.49, 0.22]), e: [0.85, 0, 0] },
         { t: 0.3, p: add3(cp, [0.18 * sx, 0.49, 0.22]), e: [0.85, 0, 0] },
         { t: 0.58, p: [2.02 * sx, 3.2, 0.1], e: [PI / 2, 0, 0], back: true },
-      ]);
+      ], "U");
     }
 
     /* ===== side skirts → thigh / shin trim ===== */
@@ -983,7 +1106,7 @@ export default function Reach() {
           { t: 0, p: cp },
           { t: 0.14, p: add3(cp, [0.22 * sx, 0.1, 0]) },
           { t: 0.56 + i * 0.02, p: [(i === 0 ? 0.92 : 0.98) * sx, my, mz], e: [PI / 2, 0, 0] },
-        ]);
+        ], i === 0 ? "T" : "S");
       });
     }
 
@@ -995,13 +1118,13 @@ export default function Reach() {
         { t: 0, p: [0.97 * sx, 0.365, 1.35], e: fe },
         { t: 0.16, p: [1.3 * sx, 0.6, 1.35], e: fe },
         { t: 0.66, p: [1.86 * sx, 5.2, 0.1], e: fe, back: true },
-      ]);
+      ], "U");
       const rw = makeWheel(0.36);
       reg(rw, [
         { t: 0, p: [0.96 * sx, 0.365, -1.35], e: fe },
         { t: 0.16, p: [1.3 * sx, 0.6, -1.35], e: fe },
         { t: 0.7, p: [0.8 * sx, 1.5, 0.55], e: [0, -PI / 2, 0], back: true },
-      ]);
+      ], "S");
     }
 
     /* ===== robot skeleton — articulated armoured assemblies that unfold out of the hull ===== */
@@ -1030,7 +1153,8 @@ export default function Reach() {
     // vertical hydraulic ram: fat sleeve + polished rod
     const hydraulic = (g: THREE.Group, x: number, y: number, z: number, len: number) => {
       mount(g, cyl(0.075, 0.075, len * 0.55, darkSteel, 14), x, y - len * 0.22, z);
-      mount(g, cyl(0.042, 0.042, len * 0.7, steel, 12), x, y + len * 0.16, z);
+      const rod = mount(g, cyl(0.042, 0.042, len * 0.7, steel, 12), x, y + len * 0.16, z);
+      slide(rod, len * 0.28); // rod rides out while the limb travels, then retracts as it locks
     };
 
     /* ---------- detail kit: rivets, seams, vents, cabling, decals, worn metal ---------- */
@@ -1181,6 +1305,34 @@ export default function Reach() {
       g.add(m);
     };
 
+    /* ---------- moving armour: plates hinge open while a limb travels and slam shut as it locks ---------- */
+    type Flap = { o: THREE.Object3D; slide: boolean; axis: 0 | 1 | 2; amt: number; base: number; a0: number; a1: number; c0: number; c1: number };
+    const flaps: Flap[] = [];
+    let pendingFlaps: Flap[] = [];
+    // a hinge pivot at (x, y, z) in the limb's own space; children go on with onFlap, in the same limb coordinates
+    const flap = (g: THREE.Group, x: number, y: number, z: number, axis: 0 | 1 | 2, ang: number, delay = 0) => {
+      const pv = new THREE.Group();
+      pv.position.set(x, y, z);
+      g.add(pv);
+      pendingFlaps.push({ o: pv, slide: false, axis, amt: ang, base: 0, a0: 0, a1: 0, c0: delay, c1: delay });
+      return pv;
+    };
+    const onFlap = (pv: THREE.Group, o: THREE.Object3D, x: number, y: number, z: number) => mount(pv, o, x - pv.position.x, y - pv.position.y, z - pv.position.z);
+    function slide(o: THREE.Object3D, dist: number, delay = 0) {
+      pendingFlaps.push({ o, slide: true, axis: 1, amt: dist, base: o.position.y, a0: 0, a1: 0, c0: delay, c1: delay });
+    }
+    // open as the limb leaves the hull, close in a staggered clunk around its lock time
+    const armFlaps = (t0: number, mt: number) => {
+      for (const f of pendingFlaps) {
+        f.a0 = t0;
+        f.a1 = t0 + 0.05;
+        f.c0 = mt - 0.06 + f.c0;
+        f.c1 = mt + 0.012 + f.c1;
+        flaps.push(f);
+      }
+      pendingFlaps = [];
+    };
+
     const makeTorso = () => {
       const g = new THREE.Group();
       const rv = rivets(g);
@@ -1229,11 +1381,14 @@ export default function Reach() {
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.03, 10, 36), darkSteel);
         ring.rotation.y = PI / 2;
         mount(g, ring, 0.62 * sx, -0.3, 0);
-        // hip skirt armour, flared outward
+        // hip skirt armour, flared outward, hinged along its top edge
+        const kf = flap(g, 0.72 * sx, 0.21, 0, 2, 0.95 * sx, 0.01);
         const skirt = rbox(0.12, 0.46, 0.72, paint, 0.04);
         skirt.rotation.z = 0.14 * sx;
-        mount(g, skirt, 0.72 * sx, -0.02, 0);
-        rv.row(0.79 * sx, 0.12, -0.25, 0, 0, 0.25, 3, 0);
+        onFlap(kf, skirt, 0.72 * sx, -0.02, 0);
+        const krv = rivets(kf);
+        krv.row(0.07 * sx, -0.09, -0.25, 0, 0, 0.25, 3, 0);
+        krv.done();
       }
       rv.done();
       return g;
@@ -1257,6 +1412,11 @@ export default function Reach() {
       mount(g, kg, 0, -0.56, 0.42);
       // outer-side vent stack
       vents(g, 0.336 * sx, 0.3, 0.05, 0.32, 4, 0.075, "x");
+      // outer armour flap: swings out on a rear hinge pin while the leg travels
+      const tf = flap(g, 0.35 * sx, -0.24, -0.22, 1, 1.35 * sx, 0.012);
+      onFlap(tf, rbox(0.06, 0.42, 0.46, paint, 0.025), 0.35 * sx, -0.24, 0.02);
+      onFlap(tf, box(0.012, 0.3, 0.012, black), 0.382 * sx, -0.24, 0.1);
+      mount(g, cyl(0.022, 0.022, 0.44, steel, 10), 0.35 * sx, -0.24, -0.22);
       hydraulic(g, -0.2, 0, -0.42, 1.0);
       hydraulic(g, 0.2, 0, -0.42, 1.0);
       cable(g, [[0, 0.55, -0.4], [0.3 * sx, 0.15, -0.52], [0.05 * sx, -0.3, -0.46], [0, -0.58, -0.3]]);
@@ -1282,7 +1442,8 @@ export default function Reach() {
       // calf vents
       vents(g, 0, 0.42, -0.475, 0.34, 6, 0.09);
       // outer fin + ankle cuff
-      mount(g, rbox(0.08, 0.62, 0.5, paint, 0.03), 0.34 * sx, 0.12, 0);
+      const sf = flap(g, 0.34 * sx, 0.12, 0.25, 1, -1.4 * sx, 0.004);
+      onFlap(sf, rbox(0.08, 0.62, 0.5, paint, 0.03), 0.34 * sx, 0.12, 0);
       mount(g, rbox(0.64, 0.1, 0.72, carbon, 0.03), 0, -0.4, 0);
       rv.row(-0.2, -0.4, 0.366, 0.4, 0, 0, 2);
       rv.row(-0.18, 0.46, 0.405, 0.36, 0, 0, 2);
@@ -1296,9 +1457,10 @@ export default function Reach() {
       g.add(rbox(0.72, 0.3, 1.25, darkSteel, 0.04));
       // split toe
       for (const s of [-1, 1]) {
+        const tf = flap(g, 0.18 * s, 0.06, 0.47, 0, -0.95, s > 0 ? 0.062 : 0.055);
         const toe = rbox(0.32, 0.2, 0.46, paint, 0.05);
         toe.rotation.x = -0.12;
-        mount(g, toe, 0.18 * s, -0.02, 0.7);
+        onFlap(tf, toe, 0.18 * s, -0.02, 0.7);
       }
       mount(g, box(0.02, 0.22, 0.46, black), 0, -0.02, 0.7);
       mount(g, rbox(0.6, 0.36, 0.32, carbon), 0, 0.03, -0.6);
@@ -1327,11 +1489,12 @@ export default function Reach() {
       axle.rotation.z = PI / 2;
       mount(g, axle, -0.37 * sx, 0.52, 0);
       // domed pauldron with a carbon rim
+      const pf = flap(g, 0.06 * sx, 0.47, -0.42, 0, -1.25, 0.01);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(0.44, 28, 14, 0, PI * 2, 0, PI * 0.55), paint);
       dome.scale.set(1, 0.8, 1.05);
       dome.castShadow = true;
-      mount(g, dome, 0.06 * sx, 0.52, 0);
-      mount(g, cyl(0.44, 0.44, 0.06, carbon, 36), 0.06 * sx, 0.47, 0);
+      onFlap(pf, dome, 0.06 * sx, 0.52, 0);
+      onFlap(pf, cyl(0.44, 0.44, 0.06, carbon, 36), 0.06 * sx, 0.47, 0);
       // elbow guard
       const eg = rbox(0.36, 0.2, 0.3, paint, 0.06);
       eg.rotation.x = 0.3;
@@ -1353,8 +1516,9 @@ export default function Reach() {
       rv.row(-0.17, 0.5, 0.385, 0.34, 0, 0, 2);
       rv.row(-0.17, -0.3, 0.385, 0.34, 0, 0, 2);
       // outer shield plate + vents
-      mount(g, rbox(0.1, 0.9, 0.46, paint, 0.04), 0.31 * sx, 0.05, 0);
-      vents(g, 0.366 * sx, 0.35, 0, 0.3, 4, 0.12, "x");
+      const ff = flap(g, 0.31 * sx, 0.5, 0, 2, 0.9 * sx, 0.006);
+      onFlap(ff, rbox(0.1, 0.9, 0.46, paint, 0.04), 0.31 * sx, 0.05, 0);
+      vents(ff, 0.056 * sx, -0.15, 0, 0.3, 4, 0.12, "x");
       hydraulic(g, -0.15, 0, -0.34, 1.0);
       hydraulic(g, 0.15, 0, -0.34, 1.0);
       mount(g, cyl(0.3, 0.3, 0.14, steel, 28), 0, -0.6, 0);
@@ -1394,25 +1558,39 @@ export default function Reach() {
     };
 
     // each limb starts tiny inside the hull, lying flat, then swings out and snaps into place
-    const limb = (g: THREE.Group, car: V3, carE: V3, mech: V3, mt: number, t0 = 0.3) => {
-      reg(g, [
-        { t: 0, p: car, e: carE, s: 0.26 },
-        { t: t0, p: car, e: carE, s: 0.26 },
-        { t: mt, p: mech, s: 1, back: true },
-      ]);
+    // ...swinging out to the side on a tumbling arc, hovering just off its socket, then slamming home
+    const limb = (g: THREE.Group, car: V3, carE: V3, mech: V3, mt: number, tag: Tag, t0 = 0.3) => {
+      const sgn = Math.sign(mech[0]);
+      const k = 0.55;
+      const mid: V3 = [mix(car[0], mech[0], k) + sgn * 1.15, mix(car[1], mech[1], k) + 0.5, mix(car[2], mech[2], k) + 0.85];
+      const midE: V3 = sgn ? [carE[0] * 0.4 + 0.35, sgn * 1.9, -sgn * 0.5] : [0.3, 1.6, 0];
+      const pre = add3(mech, sgn ? [sgn * 0.32, 0.22, 0.34] : [0, 0.3, 0.38]);
+      reg(
+        g,
+        [
+          { t: 0, p: car, e: carE, s: 0.26 },
+          { t: t0, p: car, e: carE, s: 0.26 },
+          { t: mix(t0, mt, 0.5), p: mid, e: midE, s: 0.78 },
+          { t: mt - 0.035, p: pre, s: 1 },
+          { t: mt, p: mech, s: 1, back: true },
+        ],
+        tag,
+        t0
+      );
+      armFlaps(t0, mt);
     };
     const FLAT: V3 = [PI / 2, 0, 0];
     const NONE: V3 = [0, 0, 0];
-    limb(makeTorso(), [0, 0.42, 0], NONE, [0, 4.6, -0.02], 0.58);
-    limb(makePelvis(), [0, 0.4, -0.9], NONE, [0, 3.05, 0], 0.58);
+    limb(makeTorso(), [0, 0.42, 0], NONE, [0, 4.6, -0.02], 0.58, "U");
+    limb(makePelvis(), [0, 0.4, -0.9], NONE, [0, 3.05, 0], 0.58, "U");
     for (const sx of [-1, 1]) {
-      limb(makeThigh(sx), [0.45 * sx, 0.4, -1.4], FLAT, [0.58 * sx, 2.25, 0.02], 0.62);
-      limb(makeShin(sx), [0.45 * sx, 0.4, -1.0], FLAT, [0.6 * sx, 1.1, 0.05], 0.66);
-      limb(makeFoot(), [0.4 * sx, 0.3, 0.7], NONE, [0.6 * sx, 0.21, 0.32], 0.7);
-      limb(makeUpperArm(sx), [0.5 * sx, 0.45, 0.3], FLAT, [1.62 * sx, 4.45, 0], 0.62);
-      limb(makeForearm(sx), [0.5 * sx, 0.45, -0.2], FLAT, [1.72 * sx, 3.2, 0.1], 0.66);
-      limb(makeHand(sx), [0.5 * sx, 0.4, -0.6], NONE, [1.74 * sx, 2.25, 0.12], 0.7);
-      limb(makeStack(), [0.42 * sx, 0.45, -1.9], FLAT, [0.55 * sx, 5.95, -1.15], 0.74);
+      limb(makeThigh(sx), [0.45 * sx, 0.4, -1.4], FLAT, [0.58 * sx, 2.25, 0.02], 0.62, "T");
+      limb(makeShin(sx), [0.45 * sx, 0.4, -1.0], FLAT, [0.6 * sx, 1.1, 0.05], 0.66, "S");
+      limb(makeFoot(), [0.4 * sx, 0.3, 0.7], NONE, [0.6 * sx, 0.21, 0.32], 0.7, "F");
+      limb(makeUpperArm(sx), [0.5 * sx, 0.45, 0.3], FLAT, [1.62 * sx, 4.45, 0], 0.62, "U");
+      limb(makeForearm(sx), [0.5 * sx, 0.45, -0.2], FLAT, [1.72 * sx, 3.2, 0.1], 0.66, "U");
+      limb(makeHand(sx), [0.5 * sx, 0.4, -0.6], NONE, [1.74 * sx, 2.25, 0.12], 0.7, "U");
+      limb(makeStack(), [0.42 * sx, 0.45, -1.9], FLAT, [0.55 * sx, 5.95, -1.15], 0.74, "U");
     }
 
     // chest power core — sits on the chest plate, ignites as the robot comes online
@@ -1442,7 +1620,7 @@ export default function Reach() {
       { t: 0, p: [0, 0.45, 0.6], s: 0.01 },
       { t: 0.8, p: [0, 0.45, 0.6], s: 0.01 },
       { t: 0.94, p: [0, 4.85, 1.22], e: [-0.25, 0, 0], s: 1, back: true },
-    ]);
+    ], "U");
 
     /* ===== head — nested in the body, rises last ===== */
     const head = new THREE.Group();
@@ -1453,7 +1631,13 @@ export default function Reach() {
     mount(head, brow, 0, 0.22, 0.24);
     // faceplate with a slim glowing visor bar and mouth vents
     mount(head, rbox(0.52, 0.3, 0.1, steel, 0.04), 0, -0.1, 0.33);
-    mount(head, box(0.56, 0.07, 0.045, eyeMat), 0, 0.07, 0.345);
+    // twin eyes, inner corners angled down, on a dark recess
+    mount(head, box(0.56, 0.1, 0.02, black), 0, 0.07, 0.33);
+    for (const sx of [-1, 1]) {
+      const eye = box(0.2, 0.06, 0.045, eyeMat);
+      eye.rotation.z = 0.16 * sx;
+      mount(head, eye, 0.135 * sx, 0.07, 0.35);
+    }
     for (let i = 0; i < 3; i++) mount(head, box(0.3, 0.014, 0.02, black), 0, -0.14 - i * 0.045, 0.385);
     // swept crest from a side-profile polygon
     const crestShape = new THREE.Shape();
@@ -1493,6 +1677,20 @@ export default function Reach() {
       cable(head, [[0.1 * sx, -0.55, -0.12], [0.22 * sx, -0.75, -0.2], [0.2 * sx, -0.95, -0.12]], 0.022);
     }
     mount(head, box(0.6, 0.09, 0.02, lensMat), 0, 0.07, 0.375);
+    // battle mask: two halves fold out of the cheeks and seal over the mouth once the head is online
+    for (const sx of [-1, 1]) {
+      const mf = flap(head, 0.27 * sx, -0.17, 0.4, 1, -1.5 * sx);
+      onFlap(mf, rbox(0.27, 0.19, 0.06, steel, 0.025), 0.135 * sx, -0.17, 0.42);
+      for (let i = 0; i < 3; i++) onFlap(mf, box(0.16, 0.012, 0.012, black), 0.125 * sx, -0.13 - i * 0.04, 0.455);
+    }
+    for (const f of pendingFlaps) {
+      f.a0 = -1;
+      f.a1 = -0.99;
+      f.c0 = 0.952;
+      f.c1 = 0.985;
+      flaps.push(f);
+    }
+    pendingFlaps = [];
     const eyeLight = new THREE.PointLight(0xffd27a, 0, 7, 2);
     eyeLight.position.set(0, 0.05, 0.9);
     head.add(eyeLight);
@@ -1500,11 +1698,11 @@ export default function Reach() {
       { t: 0, p: [0, 0.7, -0.3], s: 0.01 },
       { t: 0.68, p: [0, 5.3, -0.05], s: 0.01 },
       { t: 0.94, p: [0, 6.2, 0.15], s: 1, back: true },
-    ]);
+    ], "U");
 
     /* ---------------- showroom floor ---------------- */
     // true mirror floor: the car is re-rendered upside-down beneath the ground plane
-    const reflector = new Reflector(new THREE.CircleGeometry(40, 64), { textureWidth: 768, textureHeight: 768, color: 0x8e8e8e, clipBias: 0.003 });
+    const reflector = new Reflector(new THREE.CircleGeometry(40, 64), { textureWidth: 768, textureHeight: 768, color: 0x3a3a3a, clipBias: 0.003 });
     reflector.rotation.x = -PI / 2;
     reflector.position.y = -0.008;
     scene.add(reflector);
@@ -1515,8 +1713,8 @@ export default function Reach() {
       c.width = c.height = 256;
       const g = c.getContext("2d")!;
       const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-      grd.addColorStop(0, "rgba(10,9,8,0.34)");
-      grd.addColorStop(0.3, "rgba(10,9,8,0.6)");
+      grd.addColorStop(0, "rgba(10,9,8,0.46)");
+      grd.addColorStop(0.3, "rgba(10,9,8,0.7)");
       grd.addColorStop(0.65, "rgba(10,9,8,0.95)");
       grd.addColorStop(1, "rgba(10,9,8,1)");
       g.fillStyle = grd;
@@ -1676,6 +1874,43 @@ export default function Reach() {
 
     if (panelsRef.current) panelsRef.current.textContent = String(parts.length);
 
+    /* ---------------- kneel → rise ----------------
+     * The robot assembles in a crouch and stands up at the end. Feet stay planted; shins pivot on the
+     * ankles, thighs on the knees, and the upper body leans forward over the hips. Each part is
+     * carried by its group's rigid transform (all rotations about x, through pivots on the centre line).
+     */
+    const ANKLE = new THREE.Vector3(0, 0.55, 0.05);
+    const KNEE = new THREE.Vector3(0, 1.59, 0.02);
+    const HIP = new THREE.Vector3(0, 2.75, 0);
+    const AXIS_X = new THREE.Vector3(1, 0, 0);
+    const kneeNow = new THREE.Vector3();
+    const hipNow = new THREE.Vector3();
+    const qShin = new THREE.Quaternion();
+    const qThigh = new THREE.Quaternion();
+    const qUpper = new THREE.Quaternion();
+    const poseP = new THREE.Vector3();
+    const poseQ = new THREE.Quaternion();
+    let crouchNow = -1;
+    const setCrouch = (c: number) => {
+      if (c === crouchNow) return;
+      crouchNow = c;
+      qShin.setFromAxisAngle(AXIS_X, 0.72 * c);
+      qThigh.setFromAxisAngle(AXIS_X, -0.95 * c);
+      qUpper.setFromAxisAngle(AXIS_X, 0.4 * c);
+      kneeNow.copy(KNEE).sub(ANKLE).applyQuaternion(qShin).add(ANKLE);
+      hipNow.copy(HIP).sub(KNEE).applyQuaternion(qThigh).add(kneeNow);
+    };
+    const applyPose = (pos: THREE.Vector3, quat: THREE.Quaternion | null, tag: Tag | undefined, w: number) => {
+      if (!tag || tag === "F" || w <= 0 || crouchNow <= 0) return;
+      const [from, to, q] = tag === "S" ? [ANKLE, ANKLE, qShin] : tag === "T" ? [KNEE, kneeNow, qThigh] : [HIP, hipNow, qUpper];
+      poseP.copy(pos).sub(from).applyQuaternion(q).add(to);
+      pos.lerp(poseP, w);
+      if (quat) {
+        poseQ.copy(q).multiply(quat);
+        quat.slerp(poseQ, w);
+      }
+    };
+
     /* ---------------- loop ---------------- */
     let w = 0;
     let h = 0;
@@ -1699,13 +1934,15 @@ export default function Reach() {
     const eTmp = new THREE.Euler();
     const pointer = { x: 0, y: 0 };
 
-    // no post-processing: rendered straight to the canvas, so nothing glows
     const resize = () => {
       const r = canvas.getBoundingClientRect();
       w = r.width;
       h = r.height;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      const pr = Math.min(window.devicePixelRatio, 1.5);
+      renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
+      composer.setPixelRatio(pr);
+      composer.setSize(w, h);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
     };
@@ -1758,8 +1995,7 @@ export default function Reach() {
         const next = readCssColor("--acc", "#ff6b00");
         if (next !== accent) {
           accent = next;
-          paint.color.set(accent);
-          roofPaint.color.set(accent);
+          paint.color.set(accent).multiplyScalar(PAINT_DEPTH);
           rimLight.color.set(accent);
           ringMat.color.set(accent);
           pulseMat.color.set(accent);
@@ -1771,6 +2007,17 @@ export default function Reach() {
 
       for (const part of parts) evalPart(part, progress);
 
+      // kneeling until the limbs are all seated, then it rises
+      setCrouch(1 - stage(progress, 0.8, 0.92));
+      if (crouchNow > 0) for (const part of parts) applyPose(part.o.position, part.o.quaternion, part.tag, stage(progress, part.w0, part.w1));
+
+      // armour flaps and pistons: out while travelling, slammed shut (with a little overshoot) on lock
+      for (const f of flaps) {
+        const v = f.amt * stage(progress, f.a0, f.a1) * (1 - backOut((progress - f.c0) / (f.c1 - f.c0)));
+        if (f.slide) f.o.position.y = f.base + v;
+        else f.o.rotation.set(f.axis === 0 ? v : 0, f.axis === 1 ? v : 0, f.axis === 2 ? v : 0);
+      }
+
       // lock events — each time a joint seats: sparks, steam, a small camera kick
       if (!reduce) {
         for (const L of LOCKS) {
@@ -1779,6 +2026,7 @@ export default function Reach() {
           const forward = progress >= pPrev;
           for (const sgn of L.mirror ? [-1, 1] : [1]) {
             tmpV.set(L.x * sgn, L.y, L.z);
+            applyPose(tmpV, null, L.tag, 1);
             machine.localToWorld(tmpV);
             emitSparks(tmpV.x, tmpV.y, tmpV.z, forward ? 30 : 16, 5.5);
             emitPuffs(tmpV.x, tmpV.y, tmpV.z, forward ? 3 : 2);
@@ -1927,14 +2175,17 @@ export default function Reach() {
       }
 
       // lamps: headlights always on, eyes ignite when the head is up
-      lightWhite.emissiveIntensity = 3.2 + Math.sin(t * 3) * 0.2;
+      drl.emissiveIntensity = 4.6 + Math.sin(t * 3) * 0.2;
+      // tail lamps only flare when the camera is actually behind the car — from the front they'd show through the cabin glass
+      const facing = Math.cos(cam.a - machine.rotation.y);
+      lightRed.emissiveIntensity = 1.4 + 1.8 * clamp(0.2 - facing * 2);
       const eyeOn = stage(progress, 0.86, 0.98);
       eyeMat.emissiveIntensity = 5 * eyeOn + 0.2 + powerFlash * 6 - (eyeOn > 0.9 && Math.sin(t * 41) > 0.985 ? 2.5 : 0);
       eyeLight.intensity = 6 * stage(progress, 0.88, 1) + powerFlash * 10;
       coreMat.emissiveIntensity = (0.2 + 4 * stage(progress, 0.84, 0.98)) * (0.86 + 0.14 * Math.sin(t * 4)) + powerFlash * 6;
       chestLight.intensity = 10 * stage(progress, 0.88, 1) + powerFlash * 24;
       accentGlow.emissiveIntensity = 0.4 + 2.2 * stage(progress, 0.6, 0.95);
-      kicker.intensity = 14 + active * 16;
+      kicker.intensity = 8 + active * 12;
 
       if (progressRef.current) progressRef.current.textContent = `${String(Math.round(progress * 100)).padStart(3, "0")} %`;
       if (systemsRef.current) systemsRef.current.textContent = progress > 0.92 ? "MECH ONLINE" : progress > 0.06 ? "RECONFIGURING" : "VEHICLE MODE";
@@ -1948,7 +2199,7 @@ export default function Reach() {
         });
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     resize();
@@ -1982,12 +2233,15 @@ export default function Reach() {
         const m = o as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
       });
-      [paint, roofPaint, carbon, steel, darkSteel, rubber, glass, black, lightWhite, lightRed, eyeMat, caliper, rimMat, linerMat, grille, contactMat, sparkMat, dustMat, ringMat, accentGlow, coreMat, pulseMat].forEach((m) => m.dispose());
+      [paint, roofPaint, carbon, steel, darkSteel, rubber, glass, black, lightRed, eyeMat, caliper, rimMat, linerMat, grille, contactMat, sparkMat, dustMat, ringMat, accentGlow, coreMat, pulseMat].forEach((m) => m.dispose());
       puffs.forEach((p) => p.m.dispose());
       puffTex.dispose();
       meshTex.dispose();
       shadowTex.dispose();
       reflector.dispose();
+      bloom.dispose();
+      composer.dispose();
+      [drl, gloss, matteBlack].forEach((m) => m.dispose());
 
       frostTex.dispose();
       discTex.dispose();
@@ -2022,7 +2276,7 @@ export default function Reach() {
             <span className="text-acc">FORM</span>
           </h2>
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/65 md:text-[15px]">
-            An original wedge supercar that unfolds into a robot. Every panel is a rigid part; limbs swing out from inside the hull, joints lock with a spark, and the head deploys last. Scroll drives the mechanism.
+            An original wedge supercar that unfolds into a robot. Every panel is a rigid part: limbs swing out of the hull, armour plates slam shut as joints lock, it rises from a kneel, and the mask seals last. Scroll drives the mechanism.
           </p>
         </div>
 

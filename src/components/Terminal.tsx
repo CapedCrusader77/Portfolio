@@ -17,6 +17,7 @@ const skillGroups: [string, string][] = [
 ];
 
 const projectList: [string, string][] = [
+  ["motionproof", "2026 · tolerance-aware motion simulation on MuJoCo  [new]"],
   ["rootcause-iq", "2026 · multi-agent incident analysis & blast-radius mapping"],
   ["trustgraph", "2026 · open-source health scoring & supply-chain risk simulation"],
   ["siege", "2026 · live cyber range for security drills"],

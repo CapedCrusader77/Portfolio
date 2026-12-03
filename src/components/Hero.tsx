@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { cn } from "../utils/cn";
 import SignalField from "./SignalField";
 import { Magnetic, ease, useIstTime } from "./ui";
@@ -57,7 +57,7 @@ export default function Hero({ ready }: { ready: boolean }) {
 
       {/* copy layer (lets pointer through to the sphere except on links / letters) */}
       <motion.div className="pointer-events-none relative z-10 flex min-h-[100svh] flex-col justify-between px-5 pb-6 pt-28 md:px-10 md:pb-8 md:pt-32" style={{ y, opacity }}>
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col items-start justify-between gap-4 md:flex-row">
           <motion.div className="space-y-4" initial={{ opacity: 0, y: 16 }} animate={ready ? { opacity: 1, y: 0 } : undefined} transition={{ delay: 0.5, duration: 0.7, ease }}>
             <div className="pointer-events-auto inline-flex items-center gap-2 border border-ink/20 bg-paper/50 px-3 py-1.5 font-mono text-[10px] font-bold tracking-[.2em] backdrop-blur">
               <span className="relative flex h-2 w-2">
@@ -74,14 +74,25 @@ export default function Hero({ ready }: { ready: boolean }) {
               BASE / CHENNAI, IN · {label} IST
             </p>
           </motion.div>
-          <motion.p
-            className="hidden border border-ink/20 px-4 py-2 font-mono text-[10px] font-bold tracking-[.2em] md:block"
+          <motion.div
+            className="flex flex-col items-start gap-3 md:items-end"
             initial={{ opacity: 0, y: 16 }}
             animate={ready ? { opacity: 1, y: 0 } : undefined}
             transition={{ delay: 0.6, duration: 0.7, ease }}
           >
-            B.TECH AI &amp; ROBOTICS · 2025 — 2029
-          </motion.p>
+            <p className="hidden border border-ink/20 px-4 py-2 font-mono text-[10px] font-bold tracking-[.2em] md:block">B.TECH AI &amp; ROBOTICS · 2025 — 2029</p>
+            <a
+              href="#work"
+              data-cursor="NEW"
+              className="group pointer-events-auto flex items-center gap-3 border border-acc/60 bg-paper/60 py-1.5 pl-1.5 pr-3 font-mono text-[10px] font-bold tracking-[.18em] backdrop-blur transition-colors duration-300 hover:bg-acc hover:text-onacc"
+            >
+              <span className="bg-acc px-2 py-1 text-onacc transition-colors duration-300 group-hover:bg-onacc group-hover:text-acc">NEW</span>
+              <span>
+                MOTIONPROOF <span className="hidden opacity-60 sm:inline">· TOLERANCE-AWARE MOTION SIM</span>
+              </span>
+              <ArrowUpRight size={14} className="transition-transform duration-500 group-hover:rotate-45" />
+            </a>
+          </motion.div>
         </div>
 
         <div>

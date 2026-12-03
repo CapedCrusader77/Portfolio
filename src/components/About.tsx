@@ -154,6 +154,8 @@ type ToolSpec = {
   output: string;
 };
 
+const PROJECT_COUNT = 5;
+
 type ToolLayer = { id: string; label: string; note: string; tools: ToolSpec[] };
 
 const toolLayers: ToolLayer[] = [
@@ -164,11 +166,11 @@ const toolLayers: ToolLayer[] = [
     tools: [
       {
         code: "L1.01",
-        name: "ROS2 · Nav2 · SLAM",
+        name: "ROS2 · Nav2 · C++20",
         layer: "AUTONOMOUS ROBOTICS",
         used: 1,
-        items: "ROS2 Humble · Nav2 · micro-ROS · SLAM",
-        summary: "Custom C++20 node pipeline for 2D/3D LiDAR SLAM with adaptive A* global planning and Dynamic Window Approach obstacle avoidance.",
+        items: "ROS2 Humble · Nav2 · micro-ROS · SLAM · C++20 · OpenCV",
+        summary: "Lean C++20 node pipeline for 2D/3D LiDAR SLAM on Jetson and Raspberry Pi boards, with adaptive A* global planning and Dynamic Window Approach obstacle avoidance.",
         output: "SLAM NAVIGATOR",
       },
       {
@@ -182,12 +184,12 @@ const toolLayers: ToolLayer[] = [
       },
       {
         code: "L1.03",
-        name: "C++20 · OpenCV",
+        name: "MuJoCo · Gazebo · Monte Carlo",
         layer: "AUTONOMOUS ROBOTICS",
-        used: 1,
-        items: "Embedded C++20 · OpenCV · Gazebo Sim",
-        summary: "Lean embedded pipelines for Jetson and Raspberry Pi boards, validated in Gazebo Sim before touching hardware.",
-        output: "SLAM NAVIGATOR",
+        used: 2,
+        items: "MuJoCo · Gazebo Sim · Monte Carlo · Sobol · CadQuery",
+        summary: "Simulate before touching hardware: 1,000 as-manufactured copies of a gearbox in MuJoCo, and every navigation stack proven in Gazebo first.",
+        output: "MOTIONPROOF · SLAM NAVIGATOR",
       },
     ],
   },
@@ -209,10 +211,10 @@ const toolLayers: ToolLayer[] = [
         code: "L2.02",
         name: "Gemini 1.5 · FastAPI",
         layer: "AI & DECISION INTELLIGENCE",
-        used: 2,
+        used: 3,
         items: "Gemini 1.5 Pro · FastAPI · Python",
-        summary: "Grounded incident triage and executive adoption briefs, served through low-latency FastAPI backends.",
-        output: "ROOTCAUSE IQ · TRUSTGRAPH",
+        summary: "Grounded incident triage, executive adoption briefs and a simulation REST API, served through low-latency FastAPI backends.",
+        output: "ROOTCAUSE IQ · TRUSTGRAPH · MOTIONPROOF",
       },
       {
         code: "L2.03",
@@ -234,10 +236,10 @@ const toolLayers: ToolLayer[] = [
         code: "L3.01",
         name: "React 19 · TypeScript",
         layer: "INTERFACES & WEB",
-        used: 3,
+        used: 4,
         items: "React 19 · TypeScript · Next.js · Tailwind",
         summary: "Typed, component-driven front ends for telemetry-heavy products — this portfolio included.",
-        output: "ROOTCAUSE IQ · TRUSTGRAPH · SIEGE",
+        output: "MOTIONPROOF · ROOTCAUSE IQ · TRUSTGRAPH · SIEGE",
       },
       {
         code: "L3.02",
@@ -268,10 +270,10 @@ const toolLayers: ToolLayer[] = [
         code: "L4.01",
         name: "Docker · Alpine Linux",
         layer: "SYSTEMS & SECURITY",
-        used: 1,
+        used: 2,
         items: "Docker Compose · Alpine Linux · Linux POSIX",
-        summary: "Self-contained sandboxes enabling zero-risk exploitation drills across 14+ simulated attack vectors.",
-        output: "SIEGE",
+        summary: "Self-contained sandboxes for zero-risk drills across 14+ attack vectors, and a one-command published image for MotionProof.",
+        output: "SIEGE · MOTIONPROOF",
       },
       {
         code: "L4.02",
@@ -286,10 +288,10 @@ const toolLayers: ToolLayer[] = [
         code: "L4.03",
         name: "Git · CI/CD",
         layer: "SYSTEMS & SECURITY",
-        used: 4,
+        used: 5,
         items: "Git · CI/CD · Cyber Ranges",
         summary: "Version control and automated pipelines behind every project on this page.",
-        output: "ALL FOUR PROJECTS",
+        output: "ALL FIVE PROJECTS",
       },
     ],
   },
@@ -385,7 +387,7 @@ function ToolchainMatrix() {
                     >
                       <div className="flex w-full items-center justify-between font-mono text-[10px] tracking-[.18em]">
                         <span className={cn("font-bold", isSelected ? "text-acc" : "opacity-50")}>{tool.code}</span>
-                        <span className={cn("border px-1.5 py-0.5 text-[9px] font-bold", isSelected ? "border-acc text-acc" : "border-current/30 opacity-70")}>{tool.used}/4</span>
+                        <span className={cn("border px-1.5 py-0.5 text-[9px] font-bold", isSelected ? "border-acc text-acc" : "border-current/30 opacity-70")}>{tool.used}/{PROJECT_COUNT}</span>
                       </div>
 
                       <div className="my-5">
@@ -395,10 +397,10 @@ function ToolchainMatrix() {
                       <div className="w-full">
                         <div className="mb-1 flex justify-between font-mono text-[9px] tracking-[.15em] opacity-60">
                           <span>USED IN</span>
-                          <span>{tool.used} / 4 PROJECTS</span>
+                          <span>{tool.used} / {PROJECT_COUNT} PROJECTS</span>
                         </div>
                         <div className={cn("h-1 w-full overflow-hidden", isSelected ? "bg-white/15" : "bg-ink/15")}>
-                          <div className={cn("h-full transition-all duration-500", isSelected ? "bg-acc" : "bg-ink")} style={{ width: `${(tool.used / 4) * 100}%` }} />
+                          <div className={cn("h-full transition-all duration-500", isSelected ? "bg-acc" : "bg-ink")} style={{ width: `${(tool.used / PROJECT_COUNT) * 100}%` }} />
                         </div>
                       </div>
                     </button>
@@ -470,7 +472,7 @@ export default function About() {
         <div className="grid gap-10 md:col-span-8 md:grid-cols-2 md:gap-14">
           <div className="grid grid-cols-2 gap-x-6">
             <Stat to={2} label="CONCURRENT DEGREES" />
-            <Stat to={4} label="SELECTED PROJECTS" />
+            <Stat to={PROJECT_COUNT} label="SELECTED PROJECTS" />
             <Stat to={14} suffix="+" label="ATTACK VECTORS SIMULATED" />
             <Stat to={500} suffix="K+" label="DEPENDENCIES SCANNED" />
           </div>

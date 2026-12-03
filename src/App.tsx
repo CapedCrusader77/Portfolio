@@ -76,7 +76,7 @@ export default function App() {
       <main className="bg-paper text-ink">
         <Hero ready={loaded} />
         <WaveMarquee
-          items={["ROS2", "SLAM", "LANGGRAPH", "PYTORCH", "FASTAPI", "REACT 19", "DOCKER", "C++20"]}
+          items={["MUJOCO", "ROS2", "SLAM", "LANGGRAPH", "PYTORCH", "FASTAPI", "REACT 19", "DOCKER", "C++20"]}
           className="border-y border-acc bg-acc py-4 font-display text-3xl font-extrabold tracking-tight text-onacc md:py-5 md:text-5xl"
         />
         <WorkStack />
