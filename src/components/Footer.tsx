@@ -5,7 +5,7 @@ import { Magnetic, Roll, WaveMarquee, useIstTime } from "./ui";
 
 const EMAIL = "gokul.a2025a@vitstudent.ac.in";
 const GITHUB = "https://github.com/CapedCrusader77";
-const LINKEDIN = "https://linkedin.com/in/gokul-a";
+const LINKEDIN = "https://www.linkedin.com/in/gokul-a-2726a4391/";
 
 const pages = [
   { label: "HOME", href: "#top" },

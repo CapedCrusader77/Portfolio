@@ -200,30 +200,30 @@ const toolLayers: ToolLayer[] = [
     tools: [
       {
         code: "L2.01",
-        name: "LangGraph · Multi-Agent RAG",
+        name: "Multi-Agent Systems",
         layer: "AI & DECISION INTELLIGENCE",
         used: 1,
-        items: "LangGraph · RAG · ChromaDB · Embeddings",
-        summary: "Specialized reasoning agents with deterministic rollback guards, grounded in runbooks retrieved from a vector store.",
+        items: "Six agents · Orchestrator · Cited evidence",
+        summary: "Six agents run in sequence behind one orchestrator: plan, evidence, ownership, dependencies, risk and the final brief.",
         output: "ROOTCAUSE IQ",
       },
       {
         code: "L2.02",
-        name: "Gemini 1.5 · FastAPI",
+        name: "Gemini · FastAPI",
         layer: "AI & DECISION INTELLIGENCE",
-        used: 3,
-        items: "Gemini 1.5 Pro · FastAPI · Python",
-        summary: "Grounded incident triage, executive adoption briefs and a simulation REST API, served through low-latency FastAPI backends.",
-        output: "ROOTCAUSE IQ · TRUSTGRAPH · MOTIONPROOF",
+        used: 4,
+        items: "Gemini 2.5 Flash · FastAPI · Python",
+        summary: "FastAPI serves the backend of four projects; Gemini writes TrustGraph's adoption advice.",
+        output: "MOTIONPROOF · ROOTCAUSE IQ · TRUSTGRAPH · SIEGE",
       },
       {
         code: "L2.03",
-        name: "PyTorch · GNNs · Scikit-Learn",
+        name: "NumPy · SciPy · pandas",
         layer: "AI & DECISION INTELLIGENCE",
         used: 2,
-        items: "PyTorch · Scikit-Learn · Graph Neural Networks",
-        summary: "Graph neural networks for blast-radius mapping and statistical inference for multi-factor health scoring.",
-        output: "ROOTCAUSE IQ · TRUSTGRAPH",
+        items: "NumPy · SciPy · pandas",
+        summary: "Pass rates, confidence intervals and sensitivity for simulated assemblies, and benchmark scoring for open-source repositories.",
+        output: "MOTIONPROOF · TRUSTGRAPH",
       },
     ],
   },
@@ -247,7 +247,7 @@ const toolLayers: ToolLayer[] = [
         layer: "INTERFACES & WEB",
         used: 2,
         items: "React Flow · Recharts · Framer Motion · GSAP",
-        summary: "A live telemetry canvas with zero main-thread lag and comparative matrices that read at a glance.",
+        summary: "An interactive investigation graph and comparison charts that read at a glance.",
         output: "ROOTCAUSE IQ · TRUSTGRAPH",
       },
       {
@@ -256,7 +256,7 @@ const toolLayers: ToolLayer[] = [
         layer: "INTERFACES & WEB",
         used: 1,
         items: "WebSockets · Canvas 2D · Three.js · Node.js · PostgreSQL",
-        summary: "Sub-10ms packet broadcast at 5,000 events per second, with an interactive canvas packet inspector.",
+        summary: "Attack events stream live over a WebSocket, so the dashboard reacts to every step as it happens.",
         output: "SIEGE",
       },
     ],
@@ -272,16 +272,16 @@ const toolLayers: ToolLayer[] = [
         layer: "SYSTEMS & SECURITY",
         used: 2,
         items: "Docker Compose · Alpine Linux · Linux POSIX",
-        summary: "Self-contained sandboxes for zero-risk drills across 14+ attack vectors, and a one-command published image for MotionProof.",
+        summary: "A self-contained SIEGE range that starts with Docker Compose, and a one-command published image for MotionProof.",
         output: "SIEGE · MOTIONPROOF",
       },
       {
         code: "L4.02",
-        name: "Scapy · Raw Sockets",
+        name: "Network Attack Simulation",
         layer: "SYSTEMS & SECURITY",
         used: 1,
-        items: "Scapy · Raw Sockets · Network Telemetry",
-        summary: "Dynamic protocol decoding and heuristic flagging for packet-level security training.",
+        items: "Port scan · Brute force · SQL injection · DDoS",
+        summary: "Six scripted attacks against a simulated network, with a firewall and IDS that change the outcome.",
         output: "SIEGE",
       },
       {
@@ -338,10 +338,10 @@ function ToolchainMatrix() {
               <div>
                 <div className="mb-1.5 flex justify-between tracking-[.16em]">
                   <span className="text-white/50">PROJECT COVERAGE</span>
-                  <span className="text-acc">{active.used} / 4</span>
+                  <span className="text-acc">{active.used} / {PROJECT_COUNT}</span>
                 </div>
                 <div className="h-2 w-full bg-white/10">
-                  <motion.div className="h-full bg-acc" initial={false} animate={{ width: `${(active.used / 4) * 100}%` }} transition={{ duration: 0.4, ease }} />
+                  <motion.div className="h-full bg-acc" initial={false} animate={{ width: `${(active.used / PROJECT_COUNT) * 100}%` }} transition={{ duration: 0.4, ease }} />
                 </div>
               </div>
 
@@ -473,8 +473,8 @@ export default function About() {
           <div className="grid grid-cols-2 gap-x-6">
             <Stat to={2} label="CONCURRENT DEGREES" />
             <Stat to={PROJECT_COUNT} label="SELECTED PROJECTS" />
-            <Stat to={14} suffix="+" label="ATTACK VECTORS SIMULATED" />
-            <Stat to={500} suffix="K+" label="DEPENDENCIES SCANNED" />
+            <Stat to={6} label="ATTACK SCENARIOS SIMULATED" />
+            <Stat to={1000} label="VIRTUAL ASSEMBLIES PER RUN" />
           </div>
           <dl className="space-y-7 border-t-2 border-ink pt-6">
             {facts.map(([k, v], i) => (

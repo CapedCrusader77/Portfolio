@@ -5,7 +5,7 @@ import { Roll, ease } from "./ui";
 
 const EMAIL = "gokul.a2025a@vitstudent.ac.in";
 const GITHUB = "https://github.com/CapedCrusader77";
-const LINKEDIN = "https://linkedin.com/in/gokul-a";
+const LINKEDIN = "https://www.linkedin.com/in/gokul-a-2726a4391/";
 
 type Line = { id: number; input?: string; out?: ReactNode };
 
@@ -156,7 +156,7 @@ export default function Terminal({ onTheme }: { onTheme: () => string }) {
             <p>
               linkedin →{" "}
               <a className="text-acc underline underline-offset-4" href={LINKEDIN} target="_blank" rel="noreferrer">
-                gokul-a
+                gokul-a-2726a4391
               </a>
             </p>
           </div>
