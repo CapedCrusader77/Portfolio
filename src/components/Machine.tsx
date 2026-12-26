@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -6,9 +6,10 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "./car/car";
 import { studioEnvironment, wetFloor } from "./car/studio";
+import { ledWall, WALL_H } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
 import { attach, robotParts, segPose, type Pose } from "./mech/robot";
-import { readCssColor } from "./ui";
+import { current } from "../lib/paint";
 
 /* ================================================================== *
  *  math helpers
@@ -114,30 +115,25 @@ function camAt(p: number) {
   return { a: f("a"), r: Math.max(6, f("r")), h: f("h"), ly: f("ly") };
 }
 
-const STEPS = ["CAR", "DOORS OPEN", "WHEELS OUT", "CHASSIS SPLITS", "LIMBS LOCK", "STANDS UP", "HEAD RISES", "MASK CLOSES"];
-const STEP_AT = [0, 0.06, 0.2, 0.42, 0.6, 0.8, 0.9, 0.97];
+/** what the wall says, and when: progress, word, width in metres, height of its centre */
+const WORDS: [number, string, number, number][] = [
+  [0, "GOKUL A", 11.4, 2.25],
+  [0.05, "DOORS", 13, 3.2],
+  [0.185, "WHEELS", 16, 4.2],
+  [0.4, "SPLIT", 17, 5],
+  [0.575, "LIMBS", 17.5, 5],
+  [0.79, "STAND", 18.5, 4.9],
+];
+/** how far behind the machine the wall stands */
+const WALL_BACK = 6.2;
 
-/* ================================================================== *
- *  small hud row
- * ================================================================== */
-function HudRow({ k, vRef, initial }: { k: string; vRef?: React.RefObject<HTMLSpanElement | null>; initial: string }) {
-  return (
-    <div className="flex justify-between gap-8 border-t border-white/15 py-1.5 first:border-t-0">
-      <dt className="text-white/45">{k}</dt>
-      <dd ref={vRef} className="font-bold tabular-nums text-acc">
-        {initial}
-      </dd>
-    </div>
-  );
-}
-
-export default function Reach() {
+/** The opening scene: a car on a launch stage takes itself apart and stands up as a robot while the page scrolls. */
+export default function Machine({ intro }: { intro: ReactNode }) {
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const progressRef = useRef<HTMLSpanElement>(null);
-  const panelsRef = useRef<HTMLSpanElement>(null);
-  const introRef = useRef<HTMLParagraphElement>(null);
-  const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const introRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const countRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -146,7 +142,13 @@ export default function Reach() {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     /* ---------------- renderer / scene ---------------- */
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    } catch {
+      section.dataset.still = "";
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Khronos PBR Neutral: keeps the paint its true colour instead of ACES's yellow shift, like a product render
@@ -157,32 +159,15 @@ export default function Reach() {
     renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0908);
-    scene.fog = new THREE.Fog(0x0a0908, 16, 46);
+    scene.background = new THREE.Color(0x070707);
+    const fog = new THREE.Fog(0x070707, 16, 46);
+    scene.fog = fog;
 
     const envRT = studioEnvironment(renderer);
     scene.environment = envRT.texture;
 
-    // a soft pool of light on the back wall, so the robot's dark metal has something to stand out against
-    const backdropTex = (() => {
-      const c = document.createElement("canvas");
-      c.width = c.height = 256;
-      const g = c.getContext("2d")!;
-      const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-      grd.addColorStop(0, "rgba(104,94,86,0.6)");
-      grd.addColorStop(0.35, "rgba(72,64,58,0.34)");
-      grd.addColorStop(0.7, "rgba(34,30,27,0.11)");
-      grd.addColorStop(1, "rgba(20,15,12,0)");
-      g.fillStyle = grd;
-      g.fillRect(0, 0, 256, 256);
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    })();
-    const backdropMat = new THREE.MeshBasicMaterial({ map: backdropTex, transparent: true, opacity: 0, depthWrite: false, fog: false });
-    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(26, 20), backdropMat);
-    backdrop.renderOrder = -1;
-    scene.add(backdrop);
+    const wall = ledWall();
+    scene.add(wall.mesh);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 120);
     const lookAt = new THREE.Vector3();
@@ -206,7 +191,7 @@ export default function Reach() {
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
 
-    const key = new THREE.DirectionalLight(0xffe6d0, 2.6);
+    const key = new THREE.DirectionalLight(0xfff6ec, 2.6);
     key.position.set(7, 11, 8);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -218,7 +203,7 @@ export default function Reach() {
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.03;
     scene.add(key);
-    const rimLight = new THREE.PointLight(0xff6b00, 30, 26, 2);
+    const rimLight = new THREE.PointLight(0xffffff, 30, 26, 2);
     rimLight.position.set(-6, 3.5, -5);
     scene.add(rimLight);
     const fill = new THREE.DirectionalLight(0xfff1e2, 0);
@@ -237,7 +222,7 @@ export default function Reach() {
     // comes from the lacquer thickening at grazing angles and the shine from the clearcoat on top
     const PAINT_DEPTH = 0.62;
     const paint = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0xff6b00).multiplyScalar(PAINT_DEPTH),
+      color: new THREE.Color(current().paint).multiplyScalar(PAINT_DEPTH),
       metalness: 0.72,
       roughness: 0.36,
       clearcoat: 1,
@@ -257,7 +242,7 @@ export default function Reach() {
     // lit LED signatures: the running lights up front and the tail bar are the only things on the car that glow
     const drl = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e2, emissiveIntensity: 4.6, roughness: 0.3 });
     const lightRed = new THREE.MeshStandardMaterial({ color: 0x3c0a07, emissive: 0xff1a10, emissiveIntensity: 2.1, roughness: 0.4 });
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff9450, emissiveIntensity: 5, roughness: 0.3 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe3c4, emissiveIntensity: 5, roughness: 0.3 });
     const caliper = new THREE.MeshPhysicalMaterial({ color: 0xd8a21c, metalness: 0.3, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.1 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x232224, metalness: 1, roughness: 0.34 });
     const rimFace = new THREE.MeshStandardMaterial({ color: 0xb9b5af, metalness: 1, roughness: 0.2, side: THREE.DoubleSide });
@@ -267,8 +252,8 @@ export default function Reach() {
     const wx = weatherMap();
     const carWear = { value: 0 }; // the car is showroom clean; its panels pick up wear as they become armour
     weather(paint, wx, { wear: 0.4, grime: 0.5, lines: 0.85, candy: true, amount: carWear });
-    const accentGlow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffa333, emissiveIntensity: 0.4, roughness: 0.35 });
-    const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff8a3c, emissiveIntensity: 0.2, roughness: 0.3 });
+    const accentGlow = new THREE.MeshStandardMaterial({ color: 0xfff4e4, emissive: 0xffe9cf, emissiveIntensity: 0.4, roughness: 0.35 });
+    const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffdcb8, emissiveIntensity: 0.2, roughness: 0.3 });
     const armour = weather(
       new THREE.MeshPhysicalMaterial({ color: paint.color, metalness: 0.5, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.1, envMapIntensity: 0.95 }),
       wx,
@@ -720,7 +705,7 @@ export default function Reach() {
     const chestLight = new THREE.PointLight(0xff8a3c, 0, 9, 2);
     chestLight.position.set(0, 4.8, 1.5);
     machine.add(chestLight);
-    if (panelsRef.current) panelsRef.current.textContent = String(parts.length);
+    if (countRef.current) countRef.current.textContent = String(parts.length);
 
     /* ---------------- kneel → rise ----------------
      * The robot assembles in a crouch and stands up at the end. Feet stay planted; shins pivot on the
@@ -759,6 +744,23 @@ export default function Reach() {
       }
     };
 
+    const setFont = () => {
+      if (!gone) wall.setFont((px) => `900 expanded ${px}px Archivo, "Arial Black", sans-serif`);
+    };
+    let gone = false;
+    document.fonts.load("900 expanded 260px Archivo", "GOKULA").then(setFont, () => {});
+    const job = { wall: new THREE.Color(current().wall), ink: new THREE.Color(current().ink) };
+    wall.u.base.value.copy(job.wall);
+    wall.u.ink.value.copy(job.ink);
+    const targetPaint = new THREE.Color(current().paint).multiplyScalar(PAINT_DEPTH);
+    const onPaint = () => {
+      const j = current();
+      targetPaint.set(j.paint).multiplyScalar(PAINT_DEPTH);
+      job.wall.set(j.wall);
+      job.ink.set(j.ink);
+    };
+    window.addEventListener("paint", onPaint);
+
     /* ---------------- loop ---------------- */
     let w = 0;
     let h = 0;
@@ -776,7 +778,6 @@ export default function Reach() {
     let shake = 0;
     let powerFlash = 0;
     let steamT = 0;
-    let lastStep = -1;
     const tmpV = new THREE.Vector3();
     const qTmp = new THREE.Quaternion();
     const eTmp = new THREE.Euler();
@@ -825,10 +826,10 @@ export default function Reach() {
     };
 
     const clock = new THREE.Clock();
-    let accent = "#ff6b00";
     let frame = 0;
     const tmpCam = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
+    const WHITE = new THREE.Color(1, 1, 1);
 
     const render = () => {
       raf = requestAnimationFrame(render);
@@ -839,17 +840,15 @@ export default function Reach() {
       const pPrev = progress;
       progress += (targetProgress - progress) * (reduce ? 1 : 0.07);
 
-      if (frame % 20 === 0) {
-        const next = readCssColor("--acc", "#ff6b00");
-        if (next !== accent) {
-          accent = next;
-          paint.color.set(accent).multiplyScalar(PAINT_DEPTH);
-          armour.color.copy(paint.color);
-          rimLight.color.set(accent);
-          coreMat.emissive.set(accent);
-          accentGlow.emissive.set(readCssColor("--acc2", "#ffa333"));
-        }
-      }
+      const drift = 1 - Math.exp(-dt * 5);
+      paint.color.lerp(targetPaint, drift);
+      wall.u.base.value.lerp(job.wall, drift);
+      wall.u.ink.value.lerp(job.ink, drift);
+      // the wall is the biggest lamp in the room, so everything behind the machine takes its colour
+      rimLight.color.copy(wall.u.base.value);
+      edgeL.color.copy(wall.u.base.value).lerp(WHITE, 0.35);
+      edgeR.color.copy(edgeL.color);
+      armour.color.copy(paint.color);
 
       for (const part of parts) evalPart(part, progress);
       const asRobot = stage(progress, 0.25, 0.7);
@@ -860,12 +859,13 @@ export default function Reach() {
         m.scale.setScalar(Math.max(0.01, tucked));
       });
       // the car is lit like a product shot; the robot gets a film set-up: soft fill in front, hard edges behind
-      fill.intensity = 0.7 * asRobot;
+      // the finale: the whole wall comes up white behind the robot and carries over into the page below
+      const flood = stage(progress, 0.885, 0.985);
+      fill.intensity = 0.7 * asRobot + 1.5 * flood;
       edgeL.intensity = 3.4 * asRobot;
       edgeR.intensity = 2.4 * asRobot;
       scene.environmentIntensity = 1.25;
       key.intensity = 1.8 + 0.3 * asRobot;
-      backdropMat.opacity = 0.5 + 0.5 * asRobot;
       floorU.yaw.value = machine.rotation.y;
       floorU.beam.value = 1 - stage(progress, 0.04, 0.24);
 
@@ -944,7 +944,10 @@ export default function Reach() {
       // camera: low three-quarter car shot → full-height heroic portrait
       // camera orbits the machine through seven stations, then settles into a low heroic angle
       const cam = camAt(progress);
-      const fit = Math.max(1, 1.45 / camera.aspect);
+      const room = progress < 0.5 ? mix(1.32, 1.4, stage(progress, 0.04, 0.3)) : mix(1.4, 0.7, stage(progress, 0.56, 0.86));
+      const fit = Math.max(1, room / camera.aspect);
+      fog.near = 16 * fit;
+      fog.far = 46 * fit;
       tmpLook.set(0, cam.ly, 0);
       tmpCam.set(Math.sin(cam.a) * cam.r, cam.h, Math.cos(cam.a) * cam.r);
       tmpCam.sub(tmpLook).multiplyScalar(fit).add(tmpLook);
@@ -960,12 +963,30 @@ export default function Reach() {
         camera.position.z += (Math.random() - 0.5) * shake * 0.12;
       }
       lookAt.copy(tmpLook);
-      backdrop.position.set(-camera.position.x * 0.8, 4.4, -camera.position.z * 0.8);
-      backdrop.lookAt(camera.position.x, 4.4, camera.position.z);
+      // the wall swings round with the camera, a little behind it, so its edges drift past
+      const wa = cam.a * 0.9 + 0.03;
+      const back = WALL_BACK + 1.5 * asRobot;
+      wall.mesh.position.set(-Math.sin(cam.a) * back, WALL_H / 2 - 0.02, -Math.cos(cam.a) * back);
+      wall.mesh.rotation.y = wa;
+      let wi = 0;
+      for (let i = 1; i < WORDS.length; i++) if (progress >= WORDS[i][0]) wi = i;
+      const seen = 2 * (cam.r * fit + back) * Math.tan((camera.fov * PI) / 360) * camera.aspect * 0.93;
+      const put = (i: number, tex: { value: THREE.Texture }, r: { value: THREE.Vector4 }) => {
+        const [, text, wide, y] = WORDS[i];
+        const word = wall.word(text);
+        const width = Math.min(wide, seen);
+        tex.value = word.t;
+        r.value.set(0, y, width, width / word.aspect);
+      };
+      put(Math.max(0, wi - 1), wall.u.a, wall.u.ra);
+      put(wi, wall.u.b, wall.u.rb);
+      wall.u.swap.value = wi ? clamp((progress - WORDS[wi][0]) / 0.022) : 1;
+      wall.u.flood.value = flood;
+      floorU.back.value.setRGB(mix(0.0021, 0.6, flood), mix(0.0021, 0.59, flood), mix(0.0021, 0.57, flood));
       camera.lookAt(lookAt);
-      // frame the car a little right of centre and lower, clear of the text; the robot stands dead centre
-      const aside = 1 - stage(progress, 0.02, 0.28);
-      camera.setViewOffset(w, h, -w * (w >= 768 ? 0.075 : 0) * aside, -h * 0.055 * aside, w, h);
+      // open with the car raised, leaving the floor for the words; the robot stands dead centre
+      const poster = 1 - stage(progress, 0.02, 0.28);
+      camera.setViewOffset(w, h, 0, h * (w >= 860 ? 0.085 : 0.13) * poster, w, h);
 
       // sparks at the joints while the mechanism is moving
       const active = Math.sin(clamp((progress - 0.1) / 0.72) * PI);
@@ -1039,17 +1060,13 @@ export default function Reach() {
       accentGlow.emissiveIntensity = 0.4 + 2.2 * stage(progress, 0.6, 0.95);
       kicker.intensity = 8 + active * 12;
 
-      // on narrow screens the intro text sits over the robot, so it steps aside as the robot stands
-      if (introRef.current) introRef.current.style.opacity = w < 768 ? String(1 - stage(progress, 0.35, 0.55)) : "";
-      if (progressRef.current) progressRef.current.textContent = `${String(Math.round(progress * 100)).padStart(3, "0")} %`;
-      let step = 0;
-      for (let i = 0; i < STEP_AT.length; i++) if (progress >= STEP_AT[i]) step = i;
-      if (step !== lastStep) {
-        lastStep = step;
-        stepRefs.current.forEach((li, i) => {
-          if (li) li.className = i === step ? "flex gap-3 text-acc" : i < step ? "flex gap-3 text-white/75" : "flex gap-3 text-white/30";
-        });
-      }
+      const show = (el: HTMLElement | null, o: number) => {
+        if (!el) return;
+        el.style.opacity = String(o);
+        el.style.visibility = o < 0.01 ? "hidden" : "visible";
+      };
+      show(introRef.current, 1 - stage(progress, 0.012, 0.05));
+      show(endRef.current, stage(progress, 0.965, 0.99));
 
       composer.render();
     };
@@ -1063,6 +1080,7 @@ export default function Reach() {
     renderer.setRenderTarget(composer.renderTarget1);
     renderer.compileAsync(scene, camera).then(() => {
       ready = true;
+      canvas.style.opacity = "1";
     });
     renderer.setRenderTarget(null);
     const io = new IntersectionObserver(
@@ -1083,6 +1101,9 @@ export default function Reach() {
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(bakeTimer);
+      window.removeEventListener("paint", onPaint);
+      gone = true;
+      wall.dispose();
       io.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", onScroll);
@@ -1095,8 +1116,8 @@ export default function Reach() {
         if (m.geometry) m.geometry.dispose();
       });
       puffs.forEach((p) => p.m.dispose());
-      [contactMat, sparkMat, backdropMat, shadowPlane.material as THREE.Material].forEach((m) => m.dispose());
-      [puffTex, shadowTex, discTex, tireBump, backdropTex].forEach((t) => t.dispose());
+      [contactMat, sparkMat, shadowPlane.material as THREE.Material].forEach((m) => m.dispose());
+      [puffTex, shadowTex, discTex, tireBump].forEach((t) => t.dispose());
       reflector.dispose();
       bloom.dispose();
       composer.dispose();
@@ -1107,59 +1128,16 @@ export default function Reach() {
   }, []);
 
   return (
-    <section ref={sectionRef} id="reach" data-section="TRANSFORM" className="relative h-[440svh] bg-[#0a0908] text-[#f3efe6]">
-      <div className="sticky top-0 h-[100svh] overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          data-cursor="DRAG"
-          className="absolute inset-0 h-full w-full cursor-grab touch-pan-y active:cursor-grabbing"
-          aria-label="Original supercar transforming into a robot as the page scrolls. Drag to spin it and view other angles."
-        />
-
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(75%_75%_at_50%_50%,transparent_40%,rgba(10,9,8,.7)_100%)]" />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#0a0908] to-transparent" />
-
-        <div className="pointer-events-none absolute left-5 top-24 z-10 max-w-md md:left-10 md:top-28">
-          <p className="mb-4 font-mono text-[11px] font-bold tracking-[.22em] text-acc">(03) VEHICLE / MECH</p>
-          <h2 className="font-hero text-[14vw] font-extrabold uppercase leading-[.82] tracking-[-.035em] md:text-[6vw]">
-            MACHINE /
-            <br />
-            <span className="text-acc">FORM</span>
-          </h2>
-          <p ref={introRef} className="mt-4 max-w-xs text-sm leading-relaxed text-white/65 md:text-[15px]">
-            An original supercar, modelled entirely in code. Scroll to take it apart: the bonnet becomes the chest, the headlights the shoulders, the doors the shields, and the rear wheels stay in the calves.
+    <section ref={sectionRef} id="top" className="machine">
+      <div className="machine__stage">
+        <canvas ref={canvasRef} className="machine__canvas" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
+        <div ref={introRef} className="machine__intro">
+          {intro}
+        </div>
+        <div ref={endRef} className="machine__end" style={{ opacity: 0, visibility: "hidden" }}>
+          <p>
+            Same <span ref={countRef}>32</span> parts. No model file, every surface is computed in your browser.
           </p>
-        </div>
-
-        <div className="pointer-events-none absolute right-5 top-24 z-10 hidden w-56 font-mono text-[10px] tracking-[.14em] md:right-10 md:top-28 md:block">
-        <dl>
-          <HudRow k="PROGRESS" vRef={progressRef} initial="000 %" />
-          <HudRow k="PARTS" vRef={panelsRef} initial="—" />
-        </dl>
-        <ol className="mt-4 space-y-1 border-t border-white/15 pt-3 text-[9px] tracking-[.16em]">
-          {STEPS.map((s, i) => (
-            <li
-              key={s}
-              ref={(el) => {
-                stepRefs.current[i] = el;
-              }}
-              className={i === 0 ? "flex gap-3 text-acc" : "flex gap-3 text-white/30"}
-            >
-              <span className="tabular-nums">{String(i + 1).padStart(2, "0")}</span>
-              {s}
-            </li>
-          ))}
-        </ol>
-        </div>
-
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-          <div className="mx-5 mb-8 h-px overflow-hidden bg-white/15 md:mx-10">
-            <div className="transform-scan h-full bg-acc" />
-          </div>
-          <div className="flex h-8 items-center justify-between border-t border-white/10 bg-[#0a0908]/80 px-5 font-mono text-[9px] font-bold tracking-[.2em] text-white/55 backdrop-blur md:px-10">
-            <span>SCROLL TO TRANSFORM · DRAG TO SPIN &amp; VIEW ANY ANGLE</span>
-            <span className="hidden sm:inline">ORIGINAL PROCEDURAL MODEL · WEBGL</span>
-          </div>
         </div>
       </div>
     </section>

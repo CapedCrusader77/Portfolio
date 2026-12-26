@@ -9,7 +9,7 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
  * What the paint sees. Car bodies are photographed under a few large, soft-edged light sources with
  * darkness in between; the dark is what gives the highlights their shape.
  */
-export function studioEnvironment(renderer: THREE.WebGLRenderer) {
+export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THREE.Color) {
   const room = new THREE.Scene();
   const soft = (stops: [number, number][], vertical: boolean) => {
     const c = document.createElement("canvas");
@@ -28,7 +28,9 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer) {
     o.rotation.set(...r);
     room.add(o);
   };
-  add(new THREE.SphereGeometry(30, 24, 12), light(0.02, 1, 0.95, 0.9), [0, 0, 0]);
+  // on a coloured backdrop the metal picks that colour up
+  const b = backdrop;
+  add(new THREE.SphereGeometry(30, 24, 12), b ? light(0.3, b.r, b.g, b.b) : light(0.02, 1, 0.95, 0.9), [0, 0, 0]);
   // overhead softbox, bright down the middle and feathered at its edges: the broad sheen on roof and bonnet
   add(new THREE.PlaneGeometry(5, 13), light(2.6, 1, 0.97, 0.93, soft([[0, 0], [0.22, 0.75], [0.5, 1], [0.78, 0.75], [1, 0]], false)), [0, 9, 0], [Math.PI / 2, 0, 0]);
   // two long tubes running nose to tail: these draw the thin lines that trace the shoulders
@@ -39,9 +41,9 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer) {
   const wall = soft([[0, 0], [0.12, 0.9], [0.45, 1], [0.72, 0.28], [0.86, 0.02], [1, 0]], true);
   for (const s of [-1, 1]) add(new THREE.PlaneGeometry(20, 6), light(1.0, 1, 0.96, 0.92, wall), [12 * s, 3.1, 0], [0, (-Math.PI / 2) * s, 0]);
   add(new THREE.PlaneGeometry(9, 1.2), light(4.2, 1, 0.97, 0.92, soft([[0, 0], [0.3, 1], [0.7, 1], [1, 0]], true)), [0, 2.4, 13], [0, Math.PI, 0]);
-  // a warm strip behind, for the edge of the tail and the robot's back
-  add(new THREE.PlaneGeometry(15, 0.9), light(5, 1, 0.52, 0.28), [0, 2.6, -13]);
-  add(new THREE.PlaneGeometry(60, 60), light(0.014, 1, 0.95, 0.9), [0, -0.4, 0], [-Math.PI / 2, 0, 0]);
+  // the lit wall behind, for the edge of the tail and the robot's back
+  add(new THREE.PlaneGeometry(15, 1.5), light(3.4, 1, 0.98, 0.95), [0, 3.4, -13]);
+  add(new THREE.PlaneGeometry(60, 60), b ? light(0.3, b.r, b.g, b.b) : light(0.014, 1, 0.95, 0.9), [0, -0.4, 0], [-Math.PI / 2, 0, 0]);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const rt = pmrem.fromScene(room, 0.012, 0.1, 100, { size: 512 });
@@ -76,7 +78,7 @@ export function wetFloor(noise: THREE.Texture) {
         yaw: { value: 0 },
         beam: { value: 1 },
         pool: { value: new THREE.Color(1, 0.94, 0.88) },
-        back: { value: new THREE.Color(0x0a0908) },
+        back: { value: new THREE.Color(0x070707) },
       },
       vertexShader: /* glsl */ `
         uniform mat4 textureMatrix;
