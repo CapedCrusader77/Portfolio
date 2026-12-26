@@ -12,8 +12,8 @@ export function About() {
       <dl className="about__nums">
         {[
           ["2", "degrees at the same time"],
-          ["5", "projects on this page"],
-          ["6", "attack scenarios simulated"],
+          ["5", "projects below"],
+          ["9,090", "AI agent trials replayed"],
           ["1,000", "virtual assemblies per run"],
         ].map(([n, l]) => (
           <div key={l}>

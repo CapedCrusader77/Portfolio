@@ -82,13 +82,12 @@ export function useCanvas(draw: (pen: Pen, pointer: Pointer) => void, onPress?: 
   return ref;
 }
 
-/** bench colours: black metal, bare steel, brass, and the red of the car */
-export const C = { bed: "#0c0c0c", line: "#363634", light: "#eeede9", red: "#ff7a2f" };
+/** bench colours: black metal, bare steel, brass, one warning light */
+export const C = { bed: "#0c0c0c", line: "#363634", light: "#eeede9", amber: "#efa31a" };
 type Tone = [dark: string, mid: string, light: string];
 export const STEEL: Tone = ["#262626", "#8f8e8b", "#f4f3f0"];
 export const IRON: Tone = ["#080808", "#2c2c2b", "#7d7c79"];
 export const BRASS: Tone = ["#33210c", "#a87c3a", "#ffe3a6"];
-export const RED: Tone = ["#2e0302", "#c4140c", "#ff9384"];
 
 export const dot = (g: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string) => {
   g.fillStyle = fill;

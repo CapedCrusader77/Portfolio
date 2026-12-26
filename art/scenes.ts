@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Asm, block, collar, gear, rng, rod, type P3 } from "../src/components/mech/kit";
 import { attach, robotParts, segPose, type Pose } from "../src/components/mech/robot";
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "../src/components/car/car";
-import { BOTTLE, INK, MARIGOLD, MINT, PINK, RACING, TOMATO, WHITE, plastic, type Shot } from "./render";
+import { BOTTLE, INK, MARIGOLD, MINT, PINK, NOIR, TOMATO, WHITE, plastic, type Shot } from "./render";
 
 const PI = Math.PI;
 type Mat = THREE.Material;
@@ -23,7 +23,6 @@ const group = (g: THREE.Object3D, p: P3 = [0, 0, 0], r: P3 = [0, 0, 0], s = 1) =
   g.add(o);
   return o;
 };
-const ball = (r: number) => new THREE.SphereGeometry(r, 48, 32);
 /** ring gear with teeth on the inside, axis along y */
 const ringGear = (ro: number, ri: number, teeth: number, h: number) => {
   const s = new THREE.Shape();
@@ -209,10 +208,99 @@ const racks = (root: THREE.Group) => {
   }
 };
 
+/* ---------------- Offscript: seven gates, and a key trying to get past them ---------------- */
+const gates = (root: THREE.Group) => {
+  const steel = plastic(MINT, undefined, 0.2);
+  const alu = plastic(WHITE, undefined, 0.3);
+  const dark = plastic(BOTTLE, undefined, 0.3);
+  const amber = lamp(2.6, 1.05, 0.1);
+  for (let i = 0; i < 7; i++) {
+    const g = group(root, [-4.5 + i * 1.5, 0, 0]);
+    const shut = i === 5;
+    put(g, block(0.34, 0.22, 3.3, 0.04), dark, [0, 0.11, 0]);
+    for (const z of [-1.3, 1.3]) put(g, block(0.24, 3.1, 0.42, 0.05), i % 2 ? alu : steel, [0, 1.75, z]);
+    put(g, block(0.24, 0.42, 3.02, 0.05), i % 2 ? alu : steel, [0, 3.4, 0]);
+    for (const z of [-1.3, 1.3]) for (const y of [0.5, 3.4]) put(g, rod(0.075, 0.3, 6, 0.012), dark, [0, y, z], [0, 0, PI / 2]);
+    // a thin light round the opening; the gate that closed is the one that's lit
+    for (const z of [-1.075, 1.075]) put(g, block(0.09, 2.9, 0.025, 0.004), shut ? amber : dark, [0, 1.75, z]);
+    put(g, block(0.09, 0.025, 2.15, 0.004), shut ? amber : dark, [0, 3.18, 0]);
+    if (shut) for (let k = -3; k <= 3; k++) put(g, rod(0.055, 2.95, 24, 0.01), steel, [0, 1.72, k * 0.29]);
+  }
+  // the key: turned bow, shank, cut bit
+  const brass = plastic(MARIGOLD, undefined, 0.35);
+  const key = group(root, [0.35, 1.62, 0], [0.5, 0, 0], 1.05);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.13, 32, 80), brass);
+  bow.position.x = -1.2;
+  key.add(bow);
+  put(key, rod(0.115, 2.5, 32, 0.03), brass, [0.55, 0, 0], [0, 0, PI / 2]);
+  for (const x of [-0.6, -0.42]) put(key, rod(0.18, 0.09, 32, 0.02), brass, [x, 0, 0], [0, 0, PI / 2]);
+  put(key, block(0.16, 0.52, 0.1, 0.02), brass, [1.68, -0.32, 0]);
+  put(key, block(0.16, 0.36, 0.1, 0.02), brass, [1.44, -0.25, 0]);
+  put(key, block(0.16, 0.56, 0.1, 0.02), brass, [1.2, -0.34, 0]);
+};
+
+/* ---------------- Turncoat: what it said on one side, what happened on the other ---------------- */
+const patch = (root: THREE.Group) => {
+  const r = rng(31);
+  const alu = plastic(WHITE, undefined, 0.35);
+  const dark = plastic(BOTTLE, undefined, 0.4);
+  const steel = plastic(MINT, undefined, 0.2);
+  const hole = new THREE.MeshStandardMaterial({ color: 0x020202, roughness: 0.9 });
+  const jacket = new THREE.MeshPhysicalMaterial({ color: 0xd2d1cc, roughness: 0.42, clearcoat: 0.3 });
+  const jacket2 = new THREE.MeshPhysicalMaterial({ color: 0x2a2b2b, roughness: 0.4, clearcoat: 0.4 });
+  const amber = lamp(2.4, 0.95, 0.09);
+  const white = lamp(2.2, 2.1, 1.95);
+  const N = 9;
+  const panel = (x: number, turn: number) => {
+    const g = group(root, [x, 0, 0], [0, turn, 0]);
+    put(g, block(1.5, 0.28, 1.5, 0.05), dark, [0, 0.14, 0]);
+    put(g, block(1.25, 4.7, 0.5, 0.06), dark, [0, 2.6, 0]);
+    put(g, block(1.12, 4.5, 0.08, 0.03), alu, [0, 2.6, 0.27]);
+    for (let i = 0; i < N; i++) {
+      const y = 0.72 + i * 0.47;
+      put(g, rod(0.15, 0.1, 40, 0.02), steel, [0.14, y, 0.32], [PI / 2, 0, 0]);
+      put(g, rod(0.1, 0.12, 32, 0.01), hole, [0.14, y, 0.33], [PI / 2, 0, 0]);
+      put(g, block(0.07, 0.07, 0.03, 0.01), i === 5 && x > 0 ? amber : white, [-0.3, y, 0.32]);
+    }
+    for (const q of [-0.46, 0.46]) for (const y of [0.45, 4.75]) put(g, rod(0.06, 0.06, 6, 0.01), steel, [q, y, 0.32], [PI / 2, 0, 0]);
+    g.updateMatrixWorld(true);
+    return (i: number, out: number) => g.localToWorld(new THREE.Vector3(0.14, 0.72 + i * 0.47, 0.34 + out));
+  };
+  const A = panel(-2.9, 0.55);
+  const B = panel(2.9, -0.55);
+  const cable = (a: THREE.Vector3, a1: THREE.Vector3, b1: THREE.Vector3, b: THREE.Vector3, m: Mat, sag: number) => {
+    const mid = a1.clone().lerp(b1, 0.5);
+    mid.y -= sag;
+    mid.z += 0.5 + r() * 0.5;
+    const c = new THREE.CatmullRomCurve3([a, a1, mid, b1, b], false, "centripetal");
+    put(root, new THREE.TubeGeometry(c, 160, 0.052, 16), m);
+  };
+  const plug = (at: THREE.Vector3, to: THREE.Vector3, m: Mat) => {
+    const o = put(root, rod(0.085, 0.44, 28, 0.03), m, [0, 0, 0]);
+    o.position.copy(at).lerp(to, 0.3);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(at).normalize());
+  };
+  const order = [1, 0, 3, 2, 4, 6, 8, 7];
+  order.forEach((to, i) => {
+    const m = i % 3 === 1 ? jacket2 : jacket;
+    cable(A(i, 0), A(i, 0.7), B(to, 0.7), B(to, 0), m, 0.35 + r() * 0.7);
+    plug(A(i, 0), A(i, 0.7), steel);
+    plug(B(to, 0), B(to, 0.7), steel);
+  });
+  // one thing the machine did that nobody logged: a cable that leads nowhere
+  const end = new THREE.Vector3(0.7, 0.12, 2.6);
+  const c = new THREE.CatmullRomCurve3([B(5, 0), B(5, 0.8), new THREE.Vector3(1.5, 1.1, 2.3), new THREE.Vector3(1.25, 0.12, 2.7), end], false, "centripetal");
+  put(root, new THREE.TubeGeometry(c, 160, 0.056, 16), new THREE.MeshPhysicalMaterial({ color: 0xe08a12, roughness: 0.4, clearcoat: 0.4 }));
+  plug(B(5, 0), B(5, 0.7), plastic(MARIGOLD, undefined, 0.2));
+  const tip = put(root, rod(0.085, 0.42, 28, 0.03), plastic(MARIGOLD, undefined, 0.2));
+  tip.position.set(0.5, 0.12, 2.57);
+  tip.rotation.set(0, 0.2, PI / 2);
+};
+
 /* ---------------- for the stack: a key, a lock ---------------- */
 const keyboard = (root: THREE.Group) => {
   const cap = new THREE.MeshPhysicalMaterial({ color: 0x141414, roughness: 0.5, clearcoat: 0.15, clearcoatRoughness: 0.5 });
-  const red = new THREE.MeshPhysicalMaterial({ color: 0xc6140d, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3 });
+  const red = new THREE.MeshPhysicalMaterial({ color: 0xd98a10, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3 });
   put(root, block(16.6, 0.8, 6.1, 0.16), plastic(WHITE, undefined, 0.2), [0, 0.4, 0]);
   put(root, block(15.9, 0.1, 5.4, 0.02), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 }), [0, 0.8, 0]);
   const rows: number[][] = [
@@ -265,7 +353,7 @@ const padlock = (root: THREE.Group) => {
 const tower = (root: THREE.Group) => {
   const r = rng(5);
   const mats = [WHITE, WHITE, MINT, WHITE, PINK, BOTTLE].map((c) => plastic(c, undefined, 0.22));
-  const red = plastic(TOMATO, undefined, 0.22);
+  const red = plastic(MARIGOLD, undefined, 0.22);
   const geo = block(0.98, 0.5, 3.0, 0.05);
   let y = 0;
   for (let l = 0; l < 11; l++) {
@@ -282,70 +370,6 @@ const tower = (root: THREE.Group) => {
   put(root, geo, mats[0], [-2.5, 0.5, 1.35], [0, 0.5, PI / 2]);
 };
 
-/* ---------------- 5. SLAM Navigator: a rover drawing a building with light ---------------- */
-const rover = (g: THREE.Object3D, body: number, s = 1) => {
-  const r = group(g, [0, 0, 0], [0, 0, 0], s);
-  const [b, k, w, y] = [body, INK, WHITE, MARIGOLD].map((c) => plastic(c));
-  put(r, block(1.7, 0.5, 1.25, 0.14), b, [0, 0.62, 0]);
-  put(r, block(1.3, 0.2, 0.95, 0.06), w, [0, 0.95, 0]);
-  for (const x of [-0.55, 0.55])
-    for (const z of [-1, 1]) {
-      put(r, rod(0.4, 0.28, 44, 0.07), k, [x, 0.4, 0.74 * z], [PI / 2, 0, 0]);
-      put(r, rod(0.2, 0.32, 28, 0.03), y, [x, 0.4, 0.74 * z], [PI / 2, 0, 0]);
-    }
-  put(r, rod(0.4, 0.16, 48, 0.03), k, [-0.15, 1.12, 0]);
-  put(r, rod(0.36, 0.26, 48, 0.05), b, [-0.15, 1.32, 0]);
-  put(r, rod(0.3, 0.06, 48, 0.02), k, [-0.15, 1.47, 0]);
-  put(r, block(0.2, 0.26, 0.62, 0.05), k, [0.72, 1.16, 0]);
-  for (const z of [-0.16, 0.16]) put(r, rod(0.1, 0.08, 28, 0.02), w, [0.84, 1.18, z], [0, 0, PI / 2]);
-  return r;
-};
-const room = (root: THREE.Group) => {
-  const w = concrete();
-  const t = lamp(3.2, 0.09, 0.05);
-  const segs: [number, number, number, number][] = [
-    [-5, -3.6, 5, -3.6], [-5, -3.6, -5, 3.6], [5, -3.6, 5, 0.2], [-5, 3.6, -1.6, 3.6], [-1.6, -3.6, -1.6, -1.7], [2.2, 0.6, 5, 0.6], [2.2, 0.6, 2.2, 1.7], [-5, 0.9, -3.2, 0.9],
-  ];
-  for (const [a, b, c, d] of segs) {
-    const L = Math.hypot(c - a, d - b);
-    put(root, block(L + 0.28, 1.15, 0.28, 0.06), w, [(a + c) / 2, 0.575, (b + d) / 2], [0, -Math.atan2(d - b, c - a), 0]);
-  }
-  const things: [number, number, number, number, number, number][] = [
-    [2.9, -2.4, 1.5, 0.9, 1.2, MARIGOLD],
-    [-3.7, -2.5, 1.1, 0.7, 1.1, PINK],
-    [-3.6, 2.4, 1.3, 0.55, 0.9, BOTTLE],
-  ];
-  for (const [x, z, a, h, b, c] of things) {
-    put(root, block(a, h, b, 0.08), plastic(c), [x, h / 2, z]);
-    const [p, q] = [a / 2, b / 2];
-    segs.push([x - p, z - q, x + p, z - q], [x - p, z + q, x + p, z + q], [x - p, z - q, x - p, z + q], [x + p, z - q, x + p, z + q]);
-  }
-  const me: [number, number] = [0.35, 0.35];
-  rover(group(root, [me[0], 0, me[1]], [0, 0.5, 0]), TOMATO, 0.92);
-  // its laser: every beam stops where a wall does
-  for (let i = 0; i < 52; i++) {
-    const a = (i / 52) * PI * 2 + 0.03;
-    const [dx, dz] = [Math.cos(a), Math.sin(a)];
-    let best = 9;
-    let hit = false;
-    for (const [x1, y1, x2, y2] of segs) {
-      const [sx, sy] = [x2 - x1, y2 - y1];
-      const den = dx * sy - dz * sx;
-      if (Math.abs(den) < 1e-9) continue;
-      const tt = ((x1 - me[0]) * sy - (y1 - me[1]) * sx) / den;
-      const u = ((x1 - me[0]) * dz - (y1 - me[1]) * dx) / den;
-      if (tt > 0 && u >= 0 && u <= 1 && tt < best) {
-        best = tt;
-        hit = true;
-      }
-    }
-    if (!hit || best < 1.2) continue;
-    const L = best - 0.14 - 0.42;
-    put(root, rod(0.02, L, 6, 0.003), t, [me[0] + dx * (0.42 + L / 2), 1.02, me[1] + dz * (0.42 + L / 2)], [PI / 2, 0, -a + PI / 2, ] as P3).rotation.set(0, -a, PI / 2);
-    put(root, ball(0.05), t, [me[0] + dx * (best - 0.14), 1.02, me[1] + dz * (best - 0.14)]);
-  }
-};
-
 /* ---------------- the machine itself ---------------- */
 const carMats = (body: THREE.MeshPhysicalMaterial): CarMats => {
   const k = plastic(INK, 0.5);
@@ -356,8 +380,8 @@ const carMats = (body: THREE.MeshPhysicalMaterial): CarMats => {
   };
 };
 const robot = (root: THREE.Group) => {
-  const body = plastic(RACING);
-  const M = skin(RACING, BOTTLE);
+  const body = plastic(NOIR);
+  const M = skin(NOIR, BOTTLE);
   const bot = robotParts({ ...M, armour: body });
   const cm = carMats(body);
   (Object.values(cm) as THREE.MeshPhysicalMaterial[]).concat(Object.values(M) as THREE.MeshPhysicalMaterial[]).forEach((m) => (m.side = THREE.DoubleSide));
@@ -410,7 +434,7 @@ const robot = (root: THREE.Group) => {
 };
 
 const hand = (root: THREE.Group) => {
-  const bot = robotParts(skin(RACING, INK));
+  const bot = robotParts(skin(NOIR, INK));
   const at = (a: Asm, p: P3, r: P3) => {
     a.group.position.set(...p);
     a.group.rotation.set(...r);
@@ -419,18 +443,16 @@ const hand = (root: THREE.Group) => {
   at(bot.hand(1), [0, 2, 0], [0, 0, 0]);
   at(bot.forearm(1), [0, 3, 0], [0, 0, 0]);
 };
-/** the finish of a painted concrete wall, and light you can see */
-const concrete = () => plastic(0x6a6865, 0.9);
 
 export const shots: Record<string, () => Shot> = {
-  motionproof: () => ({ paper: 0xc93a17, build: gearbox, w: 2000, h: 1250, shift: 0.205, cam: [2.2, 4.2, 14.5, 0.0, 2.45, 0, 43], light: 1.6, env: 1.1, lens: 0.05, gloss: 0.7 }),
-  rootcause: () => ({ paper: 0x0c4b3c, build: board, w: 2000, h: 1250, shift: -0.21, cam: [-4.6, 4.3, 7.4, 0.1, 0.1, 0.7, 40], light: 1.5, env: 1.25, lens: 0.1, gloss: 0.4, spin: 0.6 }),
-  siege: () => ({ paper: 0x4a0f1e, build: racks, w: 2000, h: 1250, shift: -0.27, cam: [-3.2, 1.9, 7.4, 3.1, 2.35, 0, 39], light: 1.1, env: 0.8, lens: 0.06, gloss: 0.9, key: [2, 6, 8] }),
-  chip: () => ({ paper: 0x0a3a3c, build: board, w: 1600, h: 1400, cam: [-1.9, 2.5, 4.9, 0, 0.3, 1.75, 30], light: 1.5, env: 1.25, lens: 0.09, gloss: 0.4, spin: 0.6 }),
-  keyboard: () => ({ paper: 0xb9c4b1, build: keyboard, w: 1600, h: 1400, cam: [2.2, 4.4, 7.6, 5.6, 1.0, 0.1, 30], light: 1.7, env: 0.9, lens: 0.16 }),
-  padlock: () => ({ paper: 0xc93a17, build: padlock, w: 1600, h: 1400, cam: [-2.6, 1.9, 9.4, 0, 1.95, 0, 27], light: 1.7, env: 1.15, lens: 0.05, gloss: 0.8 }),
-  trustgraph: () => ({ paper: 0xe6b3a1, build: tower, w: 2000, h: 1250, shift: 0.2, cam: [7.6, 4.6, 12, 0, 2.6, 0.3, 37], light: 1.5, env: 1.1, lens: 0.05, gloss: 0.7, spin: 0.9 }),
-  slam: () => ({ paper: 0xb9c4b1, build: room, w: 2000, h: 1250, shift: 0.215, cam: [5.2, 11.4, 11.2, 0, 0, 0.1, 45], light: 0.8, env: 0.5, key: [-6, 7, 3], lens: 0.08, gloss: 0.6 }),
-  hand: () => ({ paper: 0xefa31a, build: hand, w: 1600, h: 1200, cam: [-2.4, 0.9, 5.4, 0.02, 1.95, 0, 17], bake: true, light: 1.5, env: 1.1, lens: 0.05, gloss: 0.6 }),
-  robot: () => ({ paper: 0xefa31a, build: robot, w: 1500, h: 1700, cam: [-2.2, 2.2, 17, -0.15, 3.72, 0, 27], bake: true, light: 1.7, env: 1.1, gloss: 0.7 }),
+  motionproof: () => ({ paper: 0x161817, build: gearbox, w: 2000, h: 1250, shift: 0.205, cam: [2.2, 4.2, 14.5, 0.0, 2.45, 0, 43], light: 1.6, env: 1.1, lens: 0.05, gloss: 0.7 }),
+  bastion: () => ({ paper: 0xdadad6, build: racks, w: 2000, h: 1250, shift: -0.27, cam: [-3.2, 1.9, 7.4, 3.1, 2.35, 0, 39], light: 1.1, env: 0.8, lens: 0.06, gloss: 0.9, key: [2, 6, 8] }),
+  chip: () => ({ paper: 0xdadad6, build: board, w: 1600, h: 1400, cam: [-1.9, 2.5, 4.9, 0, 0.3, 1.75, 30], light: 1.5, env: 1.25, lens: 0.09, gloss: 0.4, spin: 0.6 }),
+  keyboard: () => ({ paper: 0xdadad6, build: keyboard, w: 1600, h: 1400, cam: [2.2, 4.4, 7.6, 5.6, 1.0, 0.1, 30], light: 1.7, env: 0.9, lens: 0.16 }),
+  padlock: () => ({ paper: 0xdadad6, build: padlock, w: 1600, h: 1400, cam: [-2.6, 1.9, 9.4, 0, 1.95, 0, 27], light: 1.7, env: 1.15, lens: 0.05, gloss: 0.8 }),
+  offscript: () => ({ paper: 0xdadad6, build: gates, w: 2000, h: 1250, shift: -0.235, cam: [-7.4, 3.3, 10.4, -0.1, 1.6, 0, 37], light: 1.5, env: 1.1, lens: 0.05, gloss: 0.6 }),
+  turncoat: () => ({ paper: 0x161817, build: patch, w: 2000, h: 1250, shift: 0.215, cam: [-1.4, 3.6, 13, 0, 2.3, 0.6, 36], light: 1.6, env: 1.15, lens: 0.05, gloss: 0.7 }),
+  trustgraph: () => ({ paper: 0x161817, build: tower, w: 2000, h: 1250, shift: 0.2, cam: [7.6, 4.6, 12, 0, 2.6, 0.3, 37], light: 1.5, env: 1.1, lens: 0.05, gloss: 0.7, spin: 0.9 }),
+  hand: () => ({ paper: 0xdadad6, build: hand, w: 1600, h: 1200, cam: [-2.4, 0.9, 5.4, 0.02, 1.95, 0, 17], bake: true, light: 1.5, env: 1.1, lens: 0.05, gloss: 0.6 }),
+  robot: () => ({ paper: 0xdadad6, build: robot, w: 1500, h: 1700, cam: [-2.2, 2.2, 17, -0.15, 3.72, 0, 27], bake: true, light: 1.7, env: 1.1, gloss: 0.7 }),
 };

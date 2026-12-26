@@ -1,33 +1,13 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { Component, Suspense, lazy, type ReactNode } from "react";
 import { About, Process, Stack } from "./components/About";
 import Contact from "./components/Contact";
 import Lab from "./components/Lab";
 import Nav from "./components/Nav";
 import Terminal from "./components/Terminal";
 import Work from "./components/Work";
-import { current, jobs, spray } from "./lib/paint";
 
 // three.js is most of this site's weight, so the words never wait for it
 const Machine = lazy(() => import("./components/Machine"));
-
-function PaintPots() {
-  const [at, setAt] = useState(() => jobs.indexOf(current()));
-  useEffect(() => {
-    const on = (e: Event) => setAt((e as CustomEvent<number>).detail);
-    window.addEventListener("paint", on);
-    return () => window.removeEventListener("paint", on);
-  }, []);
-  return (
-    <div className="pots" role="group" aria-label="Paint the car">
-      <span>{jobs[at].name}</span>
-      {jobs.map((j, i) => (
-        <button key={j.name} type="button" className="pot" aria-label={j.name} aria-pressed={i === at} onClick={() => spray(i)}>
-          <i style={{ background: j.chip }} />
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function Intro() {
   return (
@@ -37,7 +17,6 @@ function Intro() {
       </h1>
       <div className="machine__side">
         <p>AI, cybersecurity and robotics. Studying at VIT Chennai and IIT Madras. Scroll to take the car apart, drag to spin it.</p>
-        <PaintPots />
       </div>
     </>
   );

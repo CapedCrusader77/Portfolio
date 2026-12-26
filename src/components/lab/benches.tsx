@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useIstTime } from "../ui";
-import { BRASS, C, IRON, RED, STEEL, bed, disc, dot, line, tube, useCanvas } from "./useCanvas";
+import { BRASS, C, IRON, STEEL, bed, disc, dot, line, tube, useCanvas } from "./useCanvas";
 
 /* ---------- an arm that solves its own joints (FABRIK) ---------- */
 export function Reach() {
@@ -56,7 +56,7 @@ export function Reach() {
       tube(g, d.x, d.y, kx, ky, 9, STEEL);
       tube(g, kx, ky, kx + Math.cos(an - m * 0.12) * 17, ky + Math.sin(an - m * 0.12) * 17, 8, STEEL);
     }
-    tube(g, a.x, a.y, b.x, b.y, 40, RED);
+    tube(g, a.x, a.y, b.x, b.y, 40, BRASS);
     tube(g, b.x, b.y, c.x, c.y, 31, STEEL);
     tube(g, c.x, c.y, d.x, d.y, 22, IRON);
     for (const [j, r, o] of [[a, 24, a], [b, 21, a], [c, 16, b], [d, 11, c]] as [{ x: number; y: number }, number, { x: number; y: number }][]) {
@@ -115,7 +115,7 @@ export function Balance() {
       tube(g, 24, y + 41, w - 24, y + 41, 5, STEEL);
       const tx = cx + Math.sin(q.a) * l * S;
       const ty = y - 14 - Math.cos(q.a) * l * S;
-      tube(g, cx - 42, y - 4, cx + 42, y - 4, 38, RED);
+      tube(g, cx - 42, y - 4, cx + 42, y - 4, 38, BRASS);
       for (const m of [-1, 1]) {
         disc(g, cx + 34 * m, y + 20, 19, IRON);
         disc(g, cx + 34 * m, y + 20, 12, STEEL, (q.x * S) / 19);
@@ -216,7 +216,7 @@ export function Backlash() {
         const o = a + (i / n) * Math.PI * 2;
         dot(g, x + Math.cos(o) * r * 0.55, y + Math.sin(o) * r * 0.55, r * 0.13, C.bed);
       }
-      line(g, x, y, x + Math.cos(a - Math.PI / 2) * r * 0.74, y + Math.sin(a - Math.PI / 2) * r * 0.74, 4, C.red);
+      line(g, x, y, x + Math.cos(a - Math.PI / 2) * r * 0.74, y + Math.sin(a - Math.PI / 2) * r * 0.74, 4, C.amber);
       disc(g, x, y, r * 0.22, IRON, a);
       dot(g, x, y, r * 0.07, C.light);
     }
@@ -269,8 +269,8 @@ export function Clock() {
         </text>
         {hand((h % 12) * 30 + m / 2, 72, 11, "url(#hand)")}
         {hand(m * 6 + s / 10, 112, 8, "url(#hand)")}
-        {hand(s * 6, 126, 2.4, "#ff7a2f", 30)}
-        <circle r="7" fill="#ff7a2f" />
+        {hand(s * 6, 126, 2.4, "#efa31a", 30)}
+        <circle r="7" fill="#efa31a" />
         <circle r="2.6" fill="#0b0b0b" />
       </svg>
       <p className="bench__read">

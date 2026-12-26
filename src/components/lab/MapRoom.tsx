@@ -275,7 +275,7 @@ export default function MapRoom() {
       g.drawImage(walls, 0, 0, vw, vh);
       const mx = ox + me.x * scale;
       const my = oy + me.y * scale;
-      g.strokeStyle = "rgba(255,122,47,.3)";
+      g.strokeStyle = "rgba(239,163,26,.3)";
       g.lineWidth = 1;
       g.beginPath();
       for (let i = 0; i < hits.length; i += 3) {
@@ -283,14 +283,14 @@ export default function MapRoom() {
         g.lineTo(hits[i], hits[i + 1]);
       }
       g.stroke();
-      g.fillStyle = "#ffb37d";
+      g.fillStyle = "#ffd27a";
       for (let i = 0; i < hits.length; i += 3) if (hits[i + 2]) g.fillRect(hits[i] - 2, hits[i + 1] - 2, 4, 4);
       const R = BODY * scale;
       g.fillStyle = "#eeede9";
       g.beginPath();
       g.arc(mx, my, R * 1.12, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = "#ff7a2f";
+      g.fillStyle = "#efa31a";
       g.beginPath();
       g.arc(mx, my, R * 0.78, 0, Math.PI * 2);
       g.fill();

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { links } from "../data/site";
-import { current } from "../lib/paint";
+
+/** the lettering on the LED wall */
+const WALL_INK = "#efeeea";
 
 export default function Nav() {
   const [open, setOpen] = useState(false);
   const [hide, setHide] = useState(false);
-  const [ink, setInk] = useState<string>(current().ink);
+  const [ink, setInk] = useState<string>(WALL_INK);
   // takes the text colour of whatever it's lying on
   useEffect(() => {
     let raf = 0;
@@ -15,18 +17,16 @@ export default function Nav() {
       if (!on) return;
       const b = on.getBoundingClientRect();
       const done = -b.top / Math.max(1, b.height - window.innerHeight);
-      setInk(on.classList.contains("machine") ? (done > 0.93 ? "#070707" : current().ink) : getComputedStyle(on).color);
+      setInk(on.classList.contains("machine") ? (done > 0.93 ? "#070707" : WALL_INK) : getComputedStyle(on).color);
     };
     const ask = () => (raf ||= requestAnimationFrame(look));
     ask();
     window.addEventListener("scroll", ask, { passive: true });
     window.addEventListener("resize", ask);
-    window.addEventListener("paint", ask);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("scroll", ask);
       window.removeEventListener("resize", ask);
-      window.removeEventListener("paint", ask);
     };
   }, []);
   // steps out of the way on the way down, comes back on the way up

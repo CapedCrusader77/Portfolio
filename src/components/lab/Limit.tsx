@@ -80,7 +80,7 @@ export default function Limit() {
       for (let i = 0; i < shown.current; i++) {
         const p = points[i];
         const bad = p.y > L;
-        g.fillStyle = bad ? "#ff7a2f" : "rgba(222,221,216,.6)";
+        g.fillStyle = bad ? "#efa31a" : "rgba(222,221,216,.6)";
         g.beginPath();
         g.arc(px(p.x), py(p.y), bad ? 3 : 2.4, 0, Math.PI * 2);
         g.fill();

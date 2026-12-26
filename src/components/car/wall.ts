@@ -3,6 +3,8 @@ import * as THREE from "three";
 /* ================================================================== *
  *  The LED wall behind the car: real panels, real pitch, one word at a time
  * ================================================================== */
+export const WALL = "#0b0c0c";
+export const WALL_INK = "#efeeea";
 export const WALL_W = 30;
 export const WALL_H = 26;
 

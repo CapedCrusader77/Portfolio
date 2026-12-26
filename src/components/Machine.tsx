@@ -6,10 +6,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "./car/car";
 import { studioEnvironment, wetFloor } from "./car/studio";
-import { ledWall, WALL_H } from "./car/wall";
+import { ledWall, WALL, WALL_H, WALL_INK } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
 import { attach, robotParts, segPose, type Pose } from "./mech/robot";
-import { current } from "../lib/paint";
 
 /* ================================================================== *
  *  math helpers
@@ -218,11 +217,9 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     scene.add(kicker);
 
     /* ---------------- materials ---------------- */
-    // candy paint: flake in a tinted lacquer. The base is far darker than the interface accent; the depth
-    // comes from the lacquer thickening at grazing angles and the shine from the clearcoat on top
-    const PAINT_DEPTH = 0.62;
+    // black lacquer over fine metal flake: nearly all of what you see is the clearcoat reflecting the studio
     const paint = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(current().paint).multiplyScalar(PAINT_DEPTH),
+      color: new THREE.Color(0x131415),
       metalness: 0.72,
       roughness: 0.36,
       clearcoat: 1,
@@ -749,17 +746,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     };
     let gone = false;
     document.fonts.load("900 expanded 260px Archivo", "GOKULA").then(setFont, () => {});
-    const job = { wall: new THREE.Color(current().wall), ink: new THREE.Color(current().ink) };
-    wall.u.base.value.copy(job.wall);
-    wall.u.ink.value.copy(job.ink);
-    const targetPaint = new THREE.Color(current().paint).multiplyScalar(PAINT_DEPTH);
-    const onPaint = () => {
-      const j = current();
-      targetPaint.set(j.paint).multiplyScalar(PAINT_DEPTH);
-      job.wall.set(j.wall);
-      job.ink.set(j.ink);
-    };
-    window.addEventListener("paint", onPaint);
+    wall.u.base.value.set(WALL);
+    wall.u.ink.value.set(WALL_INK);
 
     /* ---------------- loop ---------------- */
     let w = 0;
@@ -829,7 +817,6 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     let frame = 0;
     const tmpCam = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
-    const WHITE = new THREE.Color(1, 1, 1);
 
     const render = () => {
       raf = requestAnimationFrame(render);
@@ -840,15 +827,6 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const pPrev = progress;
       progress += (targetProgress - progress) * (reduce ? 1 : 0.07);
 
-      const drift = 1 - Math.exp(-dt * 5);
-      paint.color.lerp(targetPaint, drift);
-      wall.u.base.value.lerp(job.wall, drift);
-      wall.u.ink.value.lerp(job.ink, drift);
-      // the wall is the biggest lamp in the room, so everything behind the machine takes its colour
-      rimLight.color.copy(wall.u.base.value);
-      edgeL.color.copy(wall.u.base.value).lerp(WHITE, 0.35);
-      edgeR.color.copy(edgeL.color);
-      armour.color.copy(paint.color);
 
       for (const part of parts) evalPart(part, progress);
       const asRobot = stage(progress, 0.25, 0.7);
@@ -861,10 +839,10 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       // the car is lit like a product shot; the robot gets a film set-up: soft fill in front, hard edges behind
       // the finale: the whole wall comes up white behind the robot and carries over into the page below
       const flood = stage(progress, 0.885, 0.985);
-      fill.intensity = 0.7 * asRobot + 1.5 * flood;
-      edgeL.intensity = 3.4 * asRobot;
-      edgeR.intensity = 2.4 * asRobot;
-      scene.environmentIntensity = 1.25;
+      fill.intensity = 1.7 * asRobot + 1 * flood;
+      edgeL.intensity = 6.5 * asRobot;
+      edgeR.intensity = 5 * asRobot;
+      scene.environmentIntensity = 1.25 + 0.5 * asRobot;
       key.intensity = 1.8 + 0.3 * asRobot;
       floorU.yaw.value = machine.rotation.y;
       floorU.beam.value = 1 - stage(progress, 0.04, 0.24);
@@ -1101,7 +1079,6 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(bakeTimer);
-      window.removeEventListener("paint", onPaint);
       gone = true;
       wall.dispose();
       io.disconnect();

@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties } from "react";
-import { projects } from "../data/site";
+import { more, projects } from "../data/site";
 import { clamp, useScrollFrame } from "./ui";
 
 /** each project is a full screen that pins, then lets the next one slide over it */
@@ -49,6 +49,16 @@ export default function Work() {
           </article>
         ))}
       </div>
+      <ul className="more" aria-label="More work">
+        {more.map(([t, d, h]) => (
+          <li key={t}>
+            <a href={h} target="_blank" rel="noreferrer">
+              <b>{t}</b>
+              <span>{d}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

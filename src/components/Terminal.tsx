@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { EMAIL, GITHUB, LINKEDIN } from "../data/site";
-import { current, next } from "../lib/paint";
 
 type Line = { id: number; input?: string; out?: ReactNode };
 
@@ -14,13 +13,15 @@ const skillGroups: [string, string][] = [
 
 const projectList: [string, string][] = [
   ["motionproof", "2026 · tolerance-aware motion simulation on MuJoCo  [new]"],
-  ["rootcause-iq", "2026 · multi-agent incident analysis & blast-radius mapping"],
+  ["offscript", "2026 · which defenses stop an AI agent leaking a key  [new]"],
+  ["turncoat", "2026 · what an AI agent logged vs what it did, early experiment  [new]"],
+  ["bastion", "2026 · security reviews for Terraform and Kubernetes  [new]"],
   ["trustgraph", "2026 · open-source health scoring & supply-chain risk simulation"],
+  ["rootcause-iq", "2026 · multi-agent incident analysis"],
   ["siege", "2026 · live cyber range for security drills"],
-  ["slam-navigator", "2026 · LiDAR SLAM + sensor fusion on ROS2 Humble"],
 ];
 
-const suggestions = ["help", "about", "education", "skills", "projects", "neofetch", "contact", "paint", "sudo hire me", "clear"];
+const suggestions = ["help", "about", "education", "skills", "projects", "neofetch", "contact", "sudo hire me", "clear"];
 
 const helpRows: [string, string][] = [
   ["help", "list every command"],
@@ -30,7 +31,6 @@ const helpRows: [string, string][] = [
   ["projects", "project list"],
   ["neofetch", "system info"],
   ["contact", "get in touch"],
-  ["paint", "respray the car"],
   ["cd <page>", "jump to work | about | stack | lab | contact"],
   ["sudo hire me", "open contact email"],
   ["clear", "wipe the screen"],
@@ -130,7 +130,7 @@ export default function Terminal() {
         out = (
           <Pre>
             <b>{"gokul@robotics\n--------------\n"}</b>
-            {"OS:       Linux (POSIX)\nHost:     Chennai, India\nDegrees:  B.Tech AI & Robotics · BS Data Science\nFocus:    AI · Cybersecurity · Robotics\nStack:    ROS2 · C++20 · Python · React 19\nCar:      "}{current().name.toLowerCase()}{"\nStatus:   building and testing"}
+            {"OS:       Linux (POSIX)\nHost:     Chennai, India\nDegrees:  B.Tech AI & Robotics · BS Data Science\nFocus:    AI · Cybersecurity · Robotics\nStack:    ROS2 · C++20 · Python · React 19\nCar:      black\nStatus:   building and testing"}
           </Pre>
         );
         break;
@@ -158,13 +158,6 @@ export default function Terminal() {
           </div>
         );
         break;
-      case "paint":
-      case "theme":
-      case "palette": {
-        const name2 = next().name;
-        out = <Pre>{`car resprayed: ${name2.toLowerCase()}. scroll up to see it.`}</Pre>;
-        break;
-      }
       case "cd": {
         const target = (args[0] ?? "").replace(/\//g, "").toLowerCase();
         const map: Record<string, string> = { work: "work", projects: "work", transform: "top", car: "top", about: "about", stack: "stack", terminal: "terminal", lab: "lab", contact: "contact", home: "top", "~": "top" };

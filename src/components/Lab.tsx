@@ -8,7 +8,7 @@ import { clamp, useScrollFrame } from "./ui";
 
 const benches: [string, string, ReactNode][] = [
   ["Learn", "A neural network, training right now. Tap to add an example and watch it change its mind.", <Learn />],
-  ["Breach", "Orange packets are attacks. The firewall can't read a request, so some slip past it. Turn on the IDS.", <Breach />],
+  ["Breach", "Amber packets are attacks. The firewall can't read a request, so some slip past it. Turn on the IDS.", <Breach />],
   ["Mapping", "The rover has never seen this floor. Tap a room to send it there.", <MapRoom />],
   ["Reach", "Three joints, one target. Move over it, press to grip.", <Reach />],
   ["Balance", "It pushes the cart to stay under the weight. Try to knock it over.", <Balance />],
