@@ -4,7 +4,7 @@ import Breach from "./lab/Breach";
 import Learn from "./lab/Learn";
 import Limit from "./lab/Limit";
 import { Backlash, Balance, Clock, Reach } from "./lab/benches";
-import { clamp, useScrollFrame } from "./ui";
+import { Flex, clamp, useScrollFrame } from "./ui";
 
 const benches: [string, string, ReactNode][] = [
   ["Learn", "A neural network, training right now. Tap to add an example and watch it change its mind.", <Learn />],
@@ -43,11 +43,11 @@ export default function Lab() {
       <div className="lab__pin">
         <div className="lab__rail" ref={rail} onFocus={seek}>
           <div className="lab__head">
-            <h2>Please touch</h2>
+            <Flex>Please touch</Flex>
             <p>AI, security and robotics on one long table. Everything here is computed live, and most of it reacts to you.</p>
           </div>
           {benches.map(([t, d, el]) => (
-            <article key={t} className="bench">
+            <article key={t} className="bench" data-cursor="Try it">
               <h3>{t}</h3>
               <p>{d}</p>
               {el}

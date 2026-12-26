@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { Flex } from "./ui";
 import { EMAIL, GITHUB, LINKEDIN } from "../data/site";
 
 type Line = { id: number; input?: string; out?: ReactNode };
@@ -226,7 +227,7 @@ export default function Terminal() {
   );
   return (
     <section id="terminal" className="terminal">
-      <h2>Or just ask the machine</h2>
+      <Flex>Or just ask the machine</Flex>
       <div className="term" onClick={() => input.current?.focus({ preventScroll: true })}>
         <div ref={scroller} className="term__screen">
           {lines.map((l) => (

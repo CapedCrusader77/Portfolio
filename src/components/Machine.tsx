@@ -1107,7 +1107,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
   return (
     <section ref={sectionRef} id="top" className="machine">
       <div className="machine__stage">
-        <canvas ref={canvasRef} className="machine__canvas" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
+        <canvas ref={canvasRef} className="machine__canvas" data-cursor="Drag" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
         <div ref={introRef} className="machine__intro">
           {intro}
         </div>

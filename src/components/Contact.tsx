@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { EMAIL, GITHUB, LINKEDIN, links } from "../data/site";
-import { useIstTime } from "./ui";
+import { Flex, useIstTime } from "./ui";
 
 export default function Contact() {
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
@@ -19,9 +19,7 @@ export default function Contact() {
     <footer id="contact" className="contact">
       <img className="contact__pic" src="/art/robot.webp" alt="The robot, standing on wet concrete with one hand raised." loading="lazy" decoding="async" />
       <div className="contact__text">
-        <h2>
-          Got something worth building?
-        </h2>
+        <Flex>Got something worth building?</Flex>
         <a className="contact__mail" href={`mailto:${EMAIL}`}>
           {EMAIL}
         </a>

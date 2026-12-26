@@ -1,6 +1,6 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { stack } from "../data/site";
-import { Read, clamp, useScrollFrame } from "./ui";
+import { Flex, Read, clamp, useScrollFrame } from "./ui";
 
 export function About() {
   return (
@@ -66,7 +66,7 @@ export function Stack() {
         ))}
       </div>
       <div className="stack__list" ref={list}>
-        <h2>What I build with</h2>
+        <Flex>What I build with</Flex>
         {stack.map((g, i) => (
           <div key={g.title} className="stack__group" data-on={i === pic || undefined}>
             <h3>{g.title}</h3>
@@ -120,6 +120,82 @@ export function Process() {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+const WORDS = "Agents, Sandboxes, MuJoCo, Terraform, LiDAR, FastAPI, Kubernetes, Three.js, ROS2, strace, Gemini, Docker".split(", ");
+/** a line of tools that runs with the scroll: faster, and leaning, the harder you scroll; drag it to throw it */
+export function Strip() {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const r = row.current!;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let x = 0;
+    let v = 0;
+    let lean = 0;
+    let y = window.scrollY;
+    let raf = 0;
+    let on = false;
+    let last = 0;
+    let held = false;
+    let px = 0;
+    const frame = (t: number) => {
+      raf = 0;
+      if (!on) return;
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      const dy = window.scrollY - y;
+      y = window.scrollY;
+      v += dy * 5;
+      v *= Math.exp(-dt * 3.2);
+      if (!held) x -= (70 + v) * dt;
+      const w = r.scrollWidth / 2;
+      x = ((x % w) - w) % w;
+      lean += (clamp(v / 90, -16, 16) - lean) * (1 - Math.exp(-dt * 8));
+      r.style.transform = `translate3d(${x}px,0,0) skewX(${-lean}deg)`;
+    };
+    const io = new IntersectionObserver(([e]) => {
+      on = e.isIntersecting;
+      last = performance.now();
+      y = window.scrollY;
+      if (on && !raf) raf = requestAnimationFrame(frame);
+    });
+    io.observe(r.parentElement!);
+    const down = (e: PointerEvent) => ((held = true), (px = e.clientX), (v = 0));
+    const move = (e: PointerEvent) => {
+      if (!held) return;
+      x += e.clientX - px;
+      v = -(e.clientX - px) * 40;
+      px = e.clientX;
+    };
+    const up = () => (held = false);
+    r.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      on = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      r.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+  return (
+    <section className="strip" aria-label="Tools" data-cursor="Drag">
+      <div ref={row} className="strip__row">
+        {[0, 1].map((k) => (
+          <ul key={k} aria-hidden={k === 1}>
+            {WORDS.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        ))}
+      </div>
     </section>
   );
 }

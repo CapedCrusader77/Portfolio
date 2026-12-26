@@ -66,3 +66,66 @@ export function useIstTime() {
   }, []);
   return t;
 }
+
+/** a heading in variable type: letters near the pointer lose weight, then settle back */
+export function Flex({ children, className }: { children: string; className?: string }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    if (!window.matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)").matches) return;
+    const L = [...el.querySelectorAll<HTMLElement>("i")].map((o) => ({ o, w: 850, x: 0, y: 0 }));
+    let raf = 0;
+    let mx = -1e4;
+    let my = -1e4;
+    let big = 1;
+    // every letter keeps the width of its heaviest form, so lines never reflow
+    const measure = () => {
+      L.forEach((l) => ((l.o.style.width = ""), (l.o.style.fontWeight = "850")));
+      const ws = L.map((l) => l.o.getBoundingClientRect().width);
+      L.forEach((l, i) => (l.o.style.width = `${ws[i]}px`));
+      big = parseFloat(getComputedStyle(el).fontSize);
+    };
+    const run = () => {
+      raf = 0;
+      const b = el.getBoundingClientRect();
+      let busy = false;
+      for (const l of L) {
+        const d = Math.hypot(b.left + l.o.offsetLeft + l.o.offsetWidth / 2 - mx, b.top + l.o.offsetTop + l.o.offsetHeight / 2 - my) / big;
+        const goal = 850 - 700 * Math.exp(-d * d * 0.75);
+        l.w += (goal - l.w) * 0.16;
+        if (Math.abs(goal - l.w) > 2) busy = true;
+        l.o.style.fontWeight = String(Math.round(Math.max(150, l.w)));
+      }
+      if (busy) raf = requestAnimationFrame(run);
+    };
+    const move = (e: PointerEvent) => {
+      const b = el.getBoundingClientRect();
+      const near = e.clientY > b.top - big * 2 && e.clientY < b.bottom + big * 2;
+      if (!near && mx < 0) return;
+      mx = near ? e.clientX : -1e4;
+      my = near ? e.clientY : -1e4;
+      if (!raf) raf = requestAnimationFrame(run);
+    };
+    document.fonts.ready.then(measure);
+    window.addEventListener("resize", measure);
+    window.addEventListener("pointermove", move, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("pointermove", move);
+    };
+  }, [children]);
+  return (
+    <h2 ref={ref} className={`flex ${className ?? ""}`}>
+      <span className="sr">{children}</span>
+      <span aria-hidden>
+        {children.split(" ").map((w, k) => (
+          <span key={k}>
+            {k ? " " : ""}
+            <span className="flex__w">{[...w].map((c, i) => <i key={i}>{c}</i>)}</span>
+          </span>
+        ))}
+      </span>
+    </h2>
+  );
+}

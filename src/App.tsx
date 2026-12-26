@@ -1,8 +1,10 @@
 import { Component, Suspense, lazy, type ReactNode } from "react";
-import { About, Process, Stack } from "./components/About";
+import { About, Process, Stack, Strip } from "./components/About";
 import Contact from "./components/Contact";
+import Cursor from "./components/Cursor";
 import Lab from "./components/Lab";
 import Nav from "./components/Nav";
+import Swarm from "./components/Swarm";
 import Terminal from "./components/Terminal";
 import Work from "./components/Work";
 
@@ -45,6 +47,7 @@ export default function App() {
   );
   return (
     <>
+      <Cursor />
       <Nav />
       <main>
         <Guard fallback={waiting}>
@@ -53,9 +56,11 @@ export default function App() {
           </Suspense>
         </Guard>
         <About />
+        <Swarm />
         <Work />
         <Stack />
         <Process />
+        <Strip />
         <Lab />
         <Terminal />
       </main>
