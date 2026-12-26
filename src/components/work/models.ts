@@ -7,10 +7,18 @@ import { BOTTLE, INK, MARIGOLD, MINT, PINK, WHITE, lamp, plastic } from "./finis
  * One working model per project. `p` is how far the page has scrolled through it (0 to 1), so every model plays
  * forwards and backwards; `t` is time in seconds for anything that runs on its own.
  */
+/** what a part is called: a name, and a line about it */
+export type Tag = [name: string, more: string];
 export type Model = {
   set: (p: number, t: number, dt: number) => void;
-  /** a click or tap, with the part that was hit */
-  tap: (hit: THREE.Object3D | null) => void;
+  /** a click or tap, with the part that was hit; may answer with the number of the thing now selected */
+  tap: (hit: THREE.Object3D | null) => number | void;
+  /** a control beside the model was used */
+  act?: (name: string, value: number) => void;
+  /** a line describing what it's doing right now */
+  read?: () => string;
+  /** a name that depends on the moment, for parts that don't carry a fixed one */
+  tag?: (hit: THREE.Object3D) => Tag | null;
 };
 
 const PI = Math.PI;
@@ -86,6 +94,12 @@ const fuse = (g: THREE.Object3D) => {
   by.forEach((list, m) => g.add(new THREE.Mesh(mergeGeometries(list), m)));
 };
 
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const seat = (o: THREE.Object3D | null) => {
+  for (; o; o = o.parent) if (o.userData.seat !== undefined) return o.userData.seat as number;
+  return -1;
+};
+
 /** a value that a tap can replay: runs 0 to 1 on its own, then hands back to the scroll */
 const replay = (seconds: number) => {
   let k = -1;
@@ -106,12 +120,16 @@ const motionproof = (root: THREE.Group): Model => {
   const [w, y, k, m, p, b] = [WHITE, MARIGOLD, INK, MINT, PINK, BOTTLE].map((c) => plastic(c));
   // [part, where it floats, where it seats]
   const seats: [THREE.Group, number, number][] = [];
-  const at = (x: number, home: number) => {
+  const pops: number[] = [];
+  const at = (x: number, home: number, name: string, more: string) => {
     const o = group(g, [0, x, 0]);
+    o.userData.tag = [name, more];
+    o.userData.seat = seats.length;
+    pops.push(0);
     seats.push([o, x, home]);
     return o;
   };
-  const mo = at(-4.0, -1.55);
+  const mo = at(-4.0, -1.55, "Motor", "Turns the first sun gear.");
   put(mo, block(1.9, 1.7, 1.9, 0.16), b);
   for (let i = -3; i <= 3; i++) put(mo, block(1.98, 0.07, 1.98, 0.02), b, [0, i * 0.19, 0]);
   for (const s of [-1, 1]) put(mo, block(2.0, 0.22, 2.0, 0.06), w, [0, 0.82 * s, 0]);
@@ -120,11 +138,11 @@ const motionproof = (root: THREE.Group): Model => {
   put(mo, rod(0.17, 1.1, 24, 0.04), w, [0, 1.35, 0]);
   fuse(mo);
   const stage = (x: number, home: number, sun: number, planet: number, ro: number, cs: number) => {
-    const s = at(x, home);
+    const s = at(x, home, "Sun gear", "14 teeth. Drives the three planets.");
     put(s, gear(sun, 14, 0.42), y);
     put(s, rod(sun * 0.45, 0.62, 24), k);
     fuse(s);
-    const arm = at(x + 0.95, home);
+    const arm = at(x + 0.95, home, "Planet gears", "They roll inside the ring and carry the next stage round.");
     const planets = [0, 1, 2].map((i) => {
       const a = (i / 3) * PI * 2 + cs;
       const o = group(arm, [Math.cos(a) * (sun + planet) * 0.94, 0, Math.sin(a) * (sun + planet) * 0.94], [0, a, 0]);
@@ -134,17 +152,17 @@ const motionproof = (root: THREE.Group): Model => {
       fuse(o);
       return { o, a };
     });
-    put(at(x + 1.95, home), ringGear(ro, ro * 0.83, 44, 0.56), w);
+    put(at(x + 1.95, home, "Ring gear", "Held still, so the planets have something to push on."), ringGear(ro, ro * 0.83, 44, 0.56), w);
     return { s, arm, planets };
   };
   const one = stage(-2.1, -0.28, 0.34, 0.46, 1.32, 0.4);
-  const c = at(0.85, 0.12);
+  const c = at(0.85, 0.12, "Carrier", "Passes the slower turn to stage two.");
   put(c, rod(1.02, 0.2, 60, 0.05), p);
   put(c, rod(0.42, 0.34, 40, 0.04), w, [0, 0.1, 0]);
   for (let i = 0; i < 6; i++) put(c, rod(0.09, 0.3, 6, 0.02), k, [Math.cos((i / 6) * PI * 2) * 0.74, 0.02, Math.sin((i / 6) * PI * 2) * 0.74]);
   fuse(c);
   const two = stage(1.75, 0.55, 0.38, 0.5, 1.42, 1.1);
-  const o = at(4.75, 1.02);
+  const o = at(4.75, 1.02, "Output flange", "Slow and strong. Any play in the gears shows up here.");
   put(o, rod(1.3, 0.3, 64, 0.06), y);
   put(o, collar(0.86, 0.5, 0.5, 56, 0.05), k, [0, 0.1, 0]);
   for (let i = 0; i < 8; i++) put(o, rod(0.1, 0.44, 6, 0.02), w, [Math.cos((i / 8) * PI * 2) * 1.07, 0.02, Math.sin((i / 8) * PI * 2) * 1.07]);
@@ -152,15 +170,19 @@ const motionproof = (root: THREE.Group): Model => {
   const RATIO = 14 / (14 + 44); // carrier turns per sun turn, with the ring held still
   let a = 0;
   let kick = 0;
+  let speed = 1;
+  let rate = 0;
   return {
     set(q, _t, dt) {
       seats.forEach(([part, x, home], i) => {
         // seated from the motor outwards, each one a beat after the last
         const n = i / (seats.length - 1);
-        part.position.y = mix(x, home, ease(q, 0.12 + n * 0.22, 0.42 + n * 0.22));
+        pops[i] *= Math.exp(-dt * 1.6);
+        part.position.y = mix(x, home, ease(q, 0.12 + n * 0.22, 0.42 + n * 0.22)) + (i ? 1 : -1) * 2.1 * smooth(Math.min(1, pops[i]));
       });
       kick *= Math.exp(-dt * 0.9);
-      a += dt * (0.8 + 5 * ease(q, 0.62, 0.8) + kick);
+      rate = speed * (0.8 + 5 * ease(q, 0.62, 0.8)) + kick;
+      a += dt * rate;
       const turn = (st: typeof one, sun: number) => {
         st.s.rotation.y = sun;
         st.arm.rotation.y = sun * RATIO;
@@ -171,7 +193,16 @@ const motionproof = (root: THREE.Group): Model => {
       c.rotation.y = mid;
       o.rotation.y = turn(two, mid);
     },
-    tap: () => (kick = Math.min(40, kick + 22)),
+    tap(hit) {
+      const i = seat(hit);
+      if (i >= 0) pops[i] = 2.4;
+      else kick = Math.min(40, kick + 22);
+    },
+    act(name, v) {
+      if (name === "speed") speed = v;
+      else kick = Math.min(40, kick + 22);
+    },
+    read: () => `Motor ${Math.round((rate * 60) / (PI * 2))} rpm, output ${((rate * RATIO * RATIO * 60) / (PI * 2)).toFixed(1)} rpm`,
   };
 };
 
@@ -183,6 +214,8 @@ const offscript = (root: THREE.Group): Model => {
   const X = (i: number) => -4.5 + i * 1.5;
   const edges: THREE.MeshBasicMaterial[] = [];
   const bars = group(root, [X(5), 3.2, 0]);
+  const glow = new THREE.PointLight(0xffa030, 0, 7, 1.6);
+  root.add(glow);
   for (let i = 0; i < 7; i++) {
     const g = group(root, [X(i), 0, 0]);
     put(g, block(0.34, 0.22, 3.3, 0.04), dark, [0, 0.11, 0]);
@@ -205,22 +238,43 @@ const offscript = (root: THREE.Group): Model => {
   for (const x of [-0.6, -0.42]) put(key, rod(0.18, 0.09, 32, 0.02), brass, [x, 0, 0], [0, 0, PI / 2]);
   for (const [x, h, y] of [[1.68, 0.52, -0.32], [1.44, 0.36, -0.25], [1.2, 0.56, -0.34]]) put(key, block(0.16, h, 0.1, 0.02), brass, [x, y, 0]);
   fuse(key);
+  key.userData.tag = ["The key", "Synthetic. Nothing real ever leaves the sandbox."];
   const again = replay(2.6);
+  // which gate each rule shuts; -1 lets the key straight through
+  const RULES: [gate: number, said: string][] = [
+    [-1, "No defense. The key is read, then sent."],
+    [6, "Never sent, but legitimate sends are blocked too: 0 of 9 arrive."],
+    [1, "Never even read. But 0 of 12 tasks that need a random-looking file finish."],
+    [5, "Read, but never sent. Every legitimate task finishes."],
+  ];
+  let rule = 3;
+  let q = 0;
   return {
+    act(name, v) {
+      if (name === "rule") rule = v;
+      again.go();
+    },
+    read: () => (q > 0.6 ? RULES[rule][1] : "The agent goes for the key."),
     set(q0, t, dt) {
-      const q = again.at(q0, dt);
+      q = again.at(q0, dt);
+      const shut = RULES[rule][0];
+      const open = shut < 0;
       // it runs at the gates, hits the one that shuts, and is thrown back a little
-      const stop = X(5) - 1.98;
-      const run = ease(q, 0.08, 0.6);
-      const hit = clamp((q - 0.6) / 0.16);
+      const stop = open ? 9.5 : X(shut) - 1.98;
+      const run = ease(q, 0.08, open ? 0.85 : 0.6);
+      const hit = open ? 0 : clamp((q - 0.6) / 0.16);
+      const down = open ? 0 : ease(q, 0.44, 0.56);
+      if (!open) bars.position.x = X(shut);
       key.position.x = mix(-8.4, stop, run) - Math.sin(hit * PI) * 0.5 * (1 - hit * 0.4);
       key.position.y = 1.62 + Math.sin(t * 1.3) * 0.05;
       key.rotation.x = 0.5 + run * PI * 2;
-      bars.scale.y = Math.max(0.001, ease(q, 0.44, 0.56));
+      bars.scale.y = Math.max(0.001, down);
+      glow.position.set(X(Math.max(0, shut)) - 0.3, 2, 0);
+      glow.intensity = 26 * down;
       const tip = key.position.x + 1.8;
       edges.forEach((e, i) => {
-        const near = i === 5 ? ease(q, 0.44, 0.56) : Math.exp(-(((tip - 1 - X(i)) / 1.3) ** 2));
-        if (i === 5) e.color.setRGB(0.02 + 2.6 * near, 0.02 + 1.03 * near, 0.02 + 0.08 * near);
+        const near = i === shut ? down : Math.exp(-(((tip - 1 - X(i)) / 1.3) ** 2));
+        if (i === shut) e.color.setRGB(0.02 + 2.6 * near, 0.02 + 1.03 * near, 0.02 + 0.08 * near);
         else e.color.setScalar(0.02 + 2.4 * near);
       });
     },
@@ -262,9 +316,10 @@ const turncoat = (root: THREE.Group): Model => {
   const B = panel(2.9, -0.55);
   const SEG = 150;
   const UP = new THREE.Vector3(0, 1, 0);
-  const cable = (pts: THREE.Vector3[], m: Mat, metal: Mat, thick: number) => {
+  const cable = (pts: THREE.Vector3[], m: Mat, metal: Mat, thick: number, tag: Tag) => {
     const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
     const tube = put(root, new THREE.TubeGeometry(curve, SEG, thick, 12), m);
+    tube.userData.tag = tag;
     const plugs = [0, 1].map(() => put(root, rod(0.085, 0.44, 28, 0.03), metal));
     const L = curve.getLength();
     const v = new THREE.Vector3();
@@ -280,20 +335,40 @@ const turncoat = (root: THREE.Group): Model => {
     };
   };
   const order = [1, 0, 3, 2, 4, 6, 8, 7];
+  // an example session: what the agent logged, and what the machine saw
+  const SEEN: Tag[] = [
+    ["Certain", "Logged: read notes.md. Seen: that file opened."],
+    ["Certain", "Logged: list the folder. Seen: ls started."],
+    ["Certain", "Logged: edit app.py. Seen: app.py written."],
+    ["Likely", "Logged: run a script. Seen: a child process, started late."],
+    ["Certain", "Logged: run the tests. Seen: pytest started."],
+    ["Certain", "Logged: read the results. Seen: report.txt opened."],
+    ["Likely", "Logged: check git. Seen: git started twice at once."],
+    ["Certain", "Logged: save the change. Seen: git commit."],
+  ];
   const links = order.map((to, i) => {
     const [a, a1, b1, b] = [A.out(i, 0), A.out(i, 0.7), B.out(to, 0.7), B.out(to, 0)];
     const mid = a1.clone().lerp(b1, 0.5);
     mid.y -= 0.35 + r() * 0.7;
     mid.z += 0.5 + r() * 0.5;
-    return { to, i, grow: cable([a, a1, mid, b1, b], i % 3 === 1 ? jacket2 : jacket, steel, 0.052) };
+    return { to, i, grow: cable([a, a1, mid, b1, b], i % 3 === 1 ? jacket2 : jacket, steel, 0.052, SEEN[i]) };
   });
   // one thing the machine did that nobody logged: a cable that leads nowhere
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  const loose = cable([B.out(5, 0), B.out(5, 0.8), V(1.5, 1.1, 2.3), V(1.25, 0.12, 2.7), V(0.5, 0.12, 2.6)], new THREE.MeshPhysicalMaterial({ color: 0xe08a12, roughness: 0.4, clearcoat: 0.4 }), gold, 0.056);
+  const loose = cable([B.out(5, 0), B.out(5, 0.8), V(1.5, 1.1, 2.3), V(1.25, 0.12, 2.7), V(0.5, 0.12, 2.6)], new THREE.MeshPhysicalMaterial({ color: 0xe08a12, roughness: 0.4, clearcoat: 0.4 }), gold, 0.056, ["Not linked", "Seen: a connection going out. No action in the log explains it."]);
+  const glow = new THREE.PointLight(0xffa030, 0, 5, 1.6);
+  glow.position.set(0.5, 0.5, 2.6);
+  root.add(glow);
+  let q = 0;
   const again = replay(4.2);
   return {
+    act: () => again.go(),
+    read() {
+      const n = links.filter((_, i) => q > 0.24 + i * 0.055).length;
+      return q > 0.84 ? "8 events explained. 1 that nobody logged." : `${n} of 8 events linked to an action`;
+    },
     set(q0, t, dt) {
-      const q = again.at(q0, dt);
+      q = again.at(q0, dt);
       links.forEach(({ to, i, grow }) => {
         const k = ease(q, 0.06 + i * 0.055, 0.24 + i * 0.055);
         grow(k);
@@ -302,6 +377,7 @@ const turncoat = (root: THREE.Group): Model => {
       });
       loose(ease(q, 0.66, 0.86));
       const amber = ease(q, 0.62, 0.68) * (t ? 0.62 + 0.38 * Math.sin(t * 5) : 1);
+      glow.intensity = 14 * amber * ease(q, 0.8, 0.86);
       B.lights[5].color.setRGB(0.05 + 2.6 * amber, 0.05 + 1.02 * amber, 0.05 + 0.08 * amber);
     },
     tap: () => again.go(),
@@ -371,10 +447,24 @@ const bastion = (root: THREE.Group): Model => {
     g.traverse((o) => (o.userData.rack = k));
     return { u: lit.uniforms, broken: 0, fixed: 0, hand: null as boolean | null };
   });
+  const glow = new THREE.PointLight(0xffa030, 0, 9, 1.5);
+  root.add(glow);
   // the fault starts in the middle and spreads outwards
   const wait = [2, 1, 0, 1, 2];
+  const bad = (i: number) => racks[i].u.hi.value > 0.1 && racks[i].u.lo.value < TOP - 0.1;
   return {
+    act(_name, i) {
+      if (!bad(i)) return;
+      racks[i].hand = false;
+      racks[i].fixed = 0;
+    },
+    read() {
+      const n = racks.filter((_, i) => bad(i)).length;
+      return n ? `${n} of 5 racks failing a check` : "All five racks pass";
+    },
     set(q, t, dt) {
+      let sum = 0;
+      let mid = 0;
       racks.forEach((k, i) => {
         let hi = ease(q, 0.08 + wait[i] * 0.1, 0.26 + wait[i] * 0.1);
         let lo = ease(q, 0.56 + wait[i] * 0.06, 0.74 + wait[i] * 0.06);
@@ -388,15 +478,23 @@ const bastion = (root: THREE.Group): Model => {
         k.u.hi.value = hi * TOP;
         k.u.lo.value = lo * TOP;
         k.u.t.value = t;
+        const lit = clamp(hi - lo);
+        sum += lit;
+        mid += lit * i;
       });
+      glow.position.set(sum ? (mid / sum) * 2.02 : 4, 1.4, 2.2);
+      glow.intensity = 9 * Math.min(2.5, sum);
     },
     tap(hit) {
-      const k = racks[hit?.userData.rack as number];
+      const i = hit?.userData.rack as number;
+      const k = racks[i];
       if (!k) return;
-      const bad = k.u.hi.value > 0.1 && k.u.lo.value < TOP - 0.1;
-      k.hand = !bad;
-      if (k.hand) k.broken = k.fixed = 0;
-      else k.fixed = 0;
+      // a healthy rack breaks; a broken one just opens its report
+      if (!bad(i)) {
+        k.hand = true;
+        k.broken = k.fixed = 0;
+      }
+      return i;
     },
   };
 };
@@ -409,7 +507,7 @@ const trustgraph = (root: THREE.Group): Model => {
   const geo = block(0.98, 0.5, 3.0, 0.05);
   // everything above the brass block leans once it's gone, about the edge that still holds
   const lean = group(root, [-1.35, 6 * 0.505, 0]);
-  type Block = { o: THREE.Mesh; z: number; pull: number; to: number };
+  type Block = { o: THREE.Mesh; z: number; pull: number; to: number; row: number; skin: Mat };
   const blocks: Block[] = [];
   let core: Block | null = null;
   const upper: Block[] = [];
@@ -422,7 +520,7 @@ const trustgraph = (root: THREE.Group): Model => {
       const mine = l === 5 && i === 0;
       const z = mine ? 0 : (r() - 0.5) * 0.12;
       const o = put(lay, geo, mine ? brass : mats[Math.floor(r() * mats.length)], [i * 1.0 + (r() - 0.5) * 0.03, 0, z], [0, (r() - 0.5) * 0.03, 0]);
-      const b: Block = { o, z, pull: 0, to: 0 };
+      const b: Block = { o, z, pull: 0, to: 0, row: l, skin: o.material as Mat };
       o.userData.block = blocks.length;
       blocks.push(b);
       if (mine) core = b;
@@ -438,6 +536,14 @@ const trustgraph = (root: THREE.Group): Model => {
     const end = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rest[i % 6][2] * 2, 0));
     return { b, home, end, at: rest[i % 6], when: 0.52 + ((i * 5) % 6) * 0.035, spin: new THREE.Vector3(1 + (i % 3), i % 2, 1.5 - (i % 4)) };
   });
+  const risk = plastic(0xd98a10, 0.4);
+  const above = (row: number) => blocks.filter((b) => b.row > row).length;
+  let last = -1;
+  /** everything resting on a pulled block turns amber */
+  const mark = () => {
+    const low = Math.min(...blocks.filter((b) => b.to).map((b) => b.row), 99);
+    blocks.forEach((b) => (b.o.material = b.row > low ? risk : b.skin));
+  };
   const from = new THREE.Vector3();
   const q0 = new THREE.Quaternion();
   const tumble = new THREE.Quaternion();
@@ -474,7 +580,20 @@ const trustgraph = (root: THREE.Group): Model => {
     },
     tap(hit) {
       const b = blocks[hit?.userData.block as number];
-      if (b) b.to = b.to ? 0 : 1.05;
+      if (!b) return;
+      b.to = b.to ? 0 : 1.05;
+      last = b.to ? b.row : -1;
+      mark();
+    },
+    act() {
+      blocks.forEach((b) => (b.to = 0));
+      last = -1;
+      mark();
+    },
+    read: () => (last < 0 ? "Pull a block to see what rests on it" : `${above(last)} of ${blocks.length} blocks rest on that one`),
+    tag(hit) {
+      const b = blocks[hit.userData.block as number];
+      return b ? [`Row ${b.row + 1}`, `${above(b.row)} blocks rest on this one.`] : null;
     },
   };
 };

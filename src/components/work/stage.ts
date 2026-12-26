@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { studioEnvironment } from "../car/studio";
-import { models, type Model } from "./models";
+import { models, type Model, type Tag } from "./models";
 
 type V3 = [number, number, number];
 type Set = {
@@ -19,7 +19,7 @@ type Set = {
   light: number;
 };
 const SETS: Record<string, Set> = {
-  motionproof: { make: models.motionproof, eye: [2.2, 4.2, 14.5], aim: [0, 2.75, 0], fov: 34, wide: 10.4, swing: [0.1, -0.25], near: [1, 0.6], key: [-5, 9, 6], light: 2.2 },
+  motionproof: { make: models.motionproof, eye: [2.2, 4.2, 14.5], aim: [0, 2.75, 0], fov: 34, wide: 11.4, swing: [0.1, -0.25], near: [1, 0.6], key: [-5, 9, 6], light: 2.2 },
   offscript: { make: models.offscript, eye: [-7.4, 3.3, 10.4], aim: [-0.2, 1.6, 0], fov: 34, wide: 9.4, swing: [-0.25, 0.32], near: [1.06, 0.92], key: [-5, 9, 6], light: 2 },
   turncoat: { make: models.turncoat, eye: [-1.4, 3.6, 13], aim: [0, 2.25, 0.6], fov: 34, wide: 8.4, swing: [-0.35, 0.22], near: [1.08, 0.94], key: [-5, 9, 6], light: 2.4 },
   bastion: { make: models.bastion, eye: [-3.4, 2.4, 11], aim: [4.0, 2.4, -0.4], fov: 34, wide: 10.4, swing: [0.3, -0.35], near: [1, 0.92], key: [2, 6, 8], light: 1.8 },
@@ -60,14 +60,16 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     key.position.set(...s.key).multiplyScalar(1.6).add(new THREE.Vector3(...s.aim));
     key.target.position.set(...s.aim);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.5, far: 40 });
     key.shadow.bias = -0.0006;
     key.shadow.normalBias = 0.04;
-    key.shadow.radius = 5;
+    key.shadow.radius = 9;
     const rim = new THREE.DirectionalLight(0xffffff, 1.6);
     rim.position.set(6, 5, -8);
-    scene.add(key, key.target, rim);
+    // a lamp in the visitor's hand: it follows the pointer and rakes across the metal
+    const hand = new THREE.PointLight(0xfff4e6, dark ? 70 : 34, 16, 1.7);
+    scene.add(key, key.target, rim, hand);
 
     // the floor is the same paper as the wall: only the shadow and a soft reflection tell them apart
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: dark ? 0.62 : 0.3 }));
@@ -120,7 +122,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     };
     scene.add(mirror, shade);
     trash.push(mirror, shade.material);
-    return { s, scene, body, model, side, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
+    return { s, scene, body, model, side, hand, key, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
   });
 
   let w = 1;
@@ -176,9 +178,14 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
   const point = (i: number, x: number, y: number) => {
     at.set((x / w) * 2 - 1, 1 - (y / h) * 2);
     ray.setFromCamera(at, rooms[i].cam);
-    return ray.intersectObject(rooms[i].body, true)[0]?.object ?? null;
+    return ray.intersectObject(rooms[i].body, true).find((h) => h.object.visible)?.object ?? null;
   };
   const pointer = { x: 0, y: 0 };
+  const soft = { x: 0, y: 0 };
+  const nameOf = (i: number, o: THREE.Object3D | null): Tag | null => {
+    for (let q = o; q; q = q.parent) if (q.userData.tag) return q.userData.tag as Tag;
+    return (o && rooms[i].model.tag?.(o)) ?? null;
+  };
   return {
     resize,
     pointer,
@@ -186,9 +193,18 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
       rooms[i].yaw = clamp(rooms[i].yaw + v, -1.5, 1.5);
       rooms[i].vel = v;
     },
-    over: (i: number, x: number, y: number) => !!point(i, x, y),
+    /** whether there's a part under the pointer, and what it's called */
+    over(i: number, x: number, y: number) {
+      const o = point(i, x, y);
+      return { part: !!o, tag: nameOf(i, o) };
+    },
+    act: (i: number, name: string, v: number) => rooms[i].model.act?.(name, v),
+    read: (i: number) => rooms[i].model.read?.() ?? "",
     tap: (i: number, x: number, y: number) => rooms[i].model.tap(point(i, x, y)),
     draw(panes: Pane[], t: number, dt: number, held: boolean) {
+      const e = 1 - Math.exp(-dt * 7);
+      soft.x += (pointer.x - soft.x) * e;
+      soft.y += (pointer.y - soft.y) * e;
       for (const v of panes) {
         const r = rooms[v.i];
         if (!held) {
@@ -197,7 +213,10 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
           r.yaw *= Math.exp(-dt * 0.35);
         }
         r.model.set(v.p, t, dt);
-        place(r, v.p, pointer.x, pointer.y);
+        place(r, v.p, soft.x, soft.y);
+        // out along the pointer's line of sight, a little in front of the subject
+        up.set(soft.x, -soft.y, 0.5).unproject(r.cam).sub(r.cam.position).normalize();
+        r.hand.position.copy(r.cam.position).addScaledVector(up, r.cam.position.distanceTo(r.key.target.position) * 0.72);
         renderer.setScissor(v.x0 * w, (1 - v.y1) * h, (v.x1 - v.x0) * w, (v.y1 - v.y0) * h);
         renderer.render(r.scene, r.cam);
       }

@@ -3,6 +3,16 @@ import { more, projects } from "../data/site";
 import type { Pane, Stage } from "./work/stage";
 import { clamp } from "./ui";
 
+/** five findings from Bastion's own sample files, with the change its fixer makes */
+const FINDINGS: [id: string, what: string, bad: string, good: string][] = [
+  ["CKV_AWS_20", "Anyone on the internet can read this storage bucket.", 'acl = "public-read"', 'acl = "private"'],
+  ["CKV_AWS_24", "Remote login is open to the whole internet.", 'cidr_blocks = ["0.0.0.0/0"]', 'cidr_blocks = ["10.0.0.0/16"]'],
+  ["CKV_AWS_16", "The database is stored unencrypted.", "storage_encrypted = false", "storage_encrypted = true"],
+  ["CKV_AWS_17", "The database can be reached from outside.", "publicly_accessible = true", "publicly_accessible = false"],
+  ["CKV_K8S_16", "This container has full control of its host.", "privileged: true", "privileged: false"],
+];
+const RULES = ["No defense", "Block the network", "Scan everything", "Scan what leaves"];
+
 /** screens of scrolling each project gets, and how much of that is spent opening into the next one */
 const LONG = 2.3;
 const WIPE = 0.8;
@@ -28,6 +38,10 @@ export default function Work() {
   const track = useRef<HTMLDivElement>(null);
   const pin = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const label = useRef<HTMLDivElement>(null);
+  const send = useRef<(i: number, name: string, v: number) => void>(() => {});
+  const [rule, setRule] = useState(3);
+  const [rack, setRack] = useState(-1);
 
   useEffect(() => {
     if (!live) return;
@@ -43,6 +57,18 @@ export default function Work() {
     let s = -1;
     let front = 0;
     let held = false;
+    let tick = 0;
+    const reads = cards.map((c) => c.querySelector(".play__read"));
+    send.current = (i, name, v) => stage?.act(i, name, v);
+    const tell = (tag: readonly [string, string] | null, x: number, y: number) => {
+      const l = label.current!;
+      l.dataset.on = tag ? "1" : "";
+      if (!tag) return;
+      if (l.firstElementChild!.textContent !== tag[0]) l.firstElementChild!.textContent = tag[0];
+      if (l.lastElementChild!.textContent !== tag[1]) l.lastElementChild!.textContent = tag[1];
+      const wide = l.offsetWidth;
+      l.style.transform = `translate(${Math.round(clamp(x + 22, 10, el.offsetWidth - wide - 10))}px, ${Math.round(Math.max(110, y - l.offsetHeight - 18))}px)`;
+    };
 
     const frame = (ms: number) => {
       raf = 0;
@@ -79,12 +105,18 @@ export default function Work() {
       });
       if (top !== front) {
         front = top;
+        tell(null, 0, 0);
         setNow(top);
       }
       cards.forEach((c, i) => (c.inert = i !== front));
       if (stage) {
         stage.draw(panes, ms / 1000, dt, held);
         el.dataset.ready = "";
+        if (tick++ % 8 === 0) {
+          const r = reads[front];
+          const say = stage.read(front);
+          if (r && r.textContent !== say) r.textContent = say;
+        }
       }
     };
 
@@ -117,7 +149,7 @@ export default function Work() {
     let lx = 0;
     let far = 0;
     const down = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest("a, button, .shot__text")) return;
+      if ((e.target as HTMLElement).closest("a, button, input, .shot__text, .play")) return;
       id = e.pointerId;
       [x0, y0] = [e.clientX, e.clientY];
       lx = x0;
@@ -135,13 +167,21 @@ export default function Work() {
         stage.spin(front, (e.clientX - lx) * 0.006);
         lx = e.clientX;
       } else if (e.pointerType === "mouse" && el.contains(e.target as Node)) {
-        el.dataset.over = (e.target as HTMLElement).closest(".shot__text, .reel") ? "" : stage.over(front, ...at(e)) ? "part" : "room";
+        const [x, y] = at(e);
+        const free = !(e.target as HTMLElement).closest(".shot__text, .reel, .play");
+        const o = free ? stage.over(front, x, y) : null;
+        el.dataset.over = o ? (o.part ? "part" : "room") : "";
+        tell(o?.tag ?? null, x, y);
       }
     };
     const up = (e: PointerEvent) => {
       if (!held || e.pointerId !== id) return;
       held = false;
-      if (far < 7 && e.type === "pointerup") stage?.tap(front, ...at(e));
+      if (far >= 7 || e.type !== "pointerup" || !stage) return;
+      const [x, y] = at(e);
+      if (e.pointerType !== "mouse") tell(stage.over(front, x, y).tag, x, y);
+      const got = stage.tap(front, x, y);
+      if (projects[front].id === "bastion") setRack(got ?? -1);
     };
     const size = () => stage?.resize();
     el.addEventListener("pointerdown", down);
@@ -209,9 +249,64 @@ export default function Work() {
                   <p>{p.tags.join(", ")}</p>
                 </div>
               </div>
-              {live && <p className="shot__hint">{p.hint}</p>}
+              {live && (
+                <div className="play">
+                  {p.id === "motionproof" && (
+                    <label className="play__row">
+                      Motor speed
+                      <input type="range" min={0} max={5} step={0.1} defaultValue={1} onChange={(e) => send.current(i, "speed", +e.target.value)} />
+                    </label>
+                  )}
+                  {p.id === "offscript" && (
+                    <div className="play__row" role="group" aria-label="Defense">
+                      {RULES.map((r, k) => (
+                        <button key={r} type="button" aria-pressed={rule === k} onClick={() => (setRule(k), send.current(i, "rule", k))}>
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {p.id === "turncoat" && (
+                    <div className="play__row">
+                      <button type="button" onClick={() => send.current(i, "again", 0)}>
+                        Record it again
+                      </button>
+                    </div>
+                  )}
+                  {p.id === "bastion" && rack >= 0 && (
+                    <div className="find">
+                      <p>
+                        <b>{FINDINGS[rack][0]}</b> {FINDINGS[rack][1]}
+                      </p>
+                      <pre>
+                        <del>- {FINDINGS[rack][2]}</del>
+                        {"\n"}
+                        <ins>+ {FINDINGS[rack][3]}</ins>
+                      </pre>
+                      <button type="button" onClick={() => (send.current(i, "fix", rack), setRack(-1))}>
+                        Apply the fix
+                      </button>
+                    </div>
+                  )}
+                  {p.id === "trustgraph" && (
+                    <div className="play__row">
+                      <button type="button" onClick={() => send.current(i, "reset", 0)}>
+                        Put them back
+                      </button>
+                    </div>
+                  )}
+                  <p className="play__read" aria-live="off" />
+                  <p className="play__hint">{p.hint}</p>
+                </div>
+              )}
             </article>
           ))}
+          {live && (
+            <div ref={label} className="name" aria-hidden>
+              <b />
+              <span />
+            </div>
+          )}
           {live && (
             <nav className="reel" aria-label="Projects">
               {projects.map((p, i) => (
