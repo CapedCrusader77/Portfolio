@@ -25,6 +25,8 @@ export type Project = {
   /** which way the picture leans, and where its subject sits */
   side: "left" | "right";
   focus: string;
+  /** what you can do to the model */
+  hint: string;
   /** the paper it was shot on, and the text colour that reads on it */
   paper: string;
   ink: string;
@@ -49,6 +51,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/MotionProof",
     repoLabel: "See the code",
     image: "/art/motionproof.webp",
+    hint: "Tap to rev the motor. Drag to turn it.",
     paper: "#161817",
     ink: "#f1f0ec",
     alt: "A two-stage planetary gearbox pulled apart along its axis: motor, brass sun gears, planets, ring gears and output flange.",
@@ -73,6 +76,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/Offscript",
     repoLabel: "See the code",
     image: "/art/offscript.webp",
+    hint: "Tap to send the key again. Drag to turn it.",
     paper: "#dadad6",
     ink: "#111312",
     alt: "Seven steel gates in a row. A brass key has passed through most of them and stops at one that is barred and lit amber.",
@@ -96,6 +100,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/Turncoat",
     repoLabel: "See the code",
     image: "/art/turncoat.webp",
+    hint: "Tap to record it again. Drag to turn it.",
     paper: "#161817",
     ink: "#f1f0ec",
     alt: "Two metal patch panels joined by cables. One amber cable leaves the right panel and ends loose on the floor.",
@@ -120,6 +125,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/Bastion",
     repoLabel: "See the code",
     image: "/art/bastion.webp",
+    hint: "Tap a rack to break it, or to fix it.",
     paper: "#dadad6",
     ink: "#111312",
     alt: "A row of server racks. One rack is lit amber from top to bottom.",
@@ -144,6 +150,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/Gen-AI-Hackathon",
     repoLabel: "See the code",
     image: "/art/trustgraph.webp",
+    hint: "Tap any block to pull it out.",
     paper: "#161817",
     ink: "#f1f0ec",
     alt: "A tower of machined metal blocks with one brass block being pulled out of the middle.",

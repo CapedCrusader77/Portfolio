@@ -1,0 +1,218 @@
+import * as THREE from "three";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { studioEnvironment } from "../car/studio";
+import { models, type Model } from "./models";
+
+type V3 = [number, number, number];
+type Set = {
+  make: (g: THREE.Group) => Model;
+  /** camera position and the point it looks at */
+  eye: V3;
+  aim: V3;
+  fov: number;
+  /** how wide the subject is, in its own units, so it fits whatever room the words leave */
+  wide: number;
+  /** camera swing and distance over the length of the scroll */
+  swing: [number, number];
+  near: [number, number];
+  key: V3;
+  light: number;
+};
+const SETS: Record<string, Set> = {
+  motionproof: { make: models.motionproof, eye: [2.2, 4.2, 14.5], aim: [0, 2.75, 0], fov: 34, wide: 10.4, swing: [0.1, -0.25], near: [1, 0.6], key: [-5, 9, 6], light: 2.2 },
+  offscript: { make: models.offscript, eye: [-7.4, 3.3, 10.4], aim: [-0.2, 1.6, 0], fov: 34, wide: 9.4, swing: [-0.25, 0.32], near: [1.06, 0.92], key: [-5, 9, 6], light: 2 },
+  turncoat: { make: models.turncoat, eye: [-1.4, 3.6, 13], aim: [0, 2.25, 0.6], fov: 34, wide: 8.4, swing: [-0.35, 0.22], near: [1.08, 0.94], key: [-5, 9, 6], light: 2.4 },
+  bastion: { make: models.bastion, eye: [-3.4, 2.4, 11], aim: [4.0, 2.4, -0.4], fov: 34, wide: 10.4, swing: [0.3, -0.35], near: [1, 0.92], key: [2, 6, 8], light: 1.8 },
+  trustgraph: { make: models.trustgraph, eye: [7.6, 4.6, 12], aim: [0.2, 2.95, 0.3], fov: 34, wide: 8.8, swing: [-0.25, 0.4], near: [0.96, 1.12], key: [-5, 9, 6], light: 2.2 },
+};
+
+/** what's on screen this frame: a project, how far through it, and the window it shows through (0 to 1, from the top left) */
+export type Pane = { i: number; p: number; x0: number; y0: number; x1: number; y1: number };
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+export async function createStage(canvas: HTMLCanvasElement, list: { id: string; paper: string; side: "left" | "right" }[]) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.setScissorTest(true);
+  const envs = new Map<string, THREE.WebGLRenderTarget>();
+  const trash: { dispose: () => void }[] = [];
+
+  const rooms = list.map(({ id, paper, side }) => {
+    const s = SETS[id];
+    const scene = new THREE.Scene();
+    const color = new THREE.Color(paper);
+    const dark = color.r < 0.2;
+    if (!envs.has(paper)) envs.set(paper, studioEnvironment(renderer, color));
+    scene.background = color;
+    scene.environment = envs.get(paper)!.texture;
+    scene.environmentIntensity = dark ? 1.15 : 1;
+    const body = new THREE.Group();
+    scene.add(body);
+    const model = s.make(body);
+    body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.castShadow = m.receiveShadow = true;
+    });
+    const key = new THREE.DirectionalLight(0xffffff, s.light);
+    key.position.set(...s.key).multiplyScalar(1.6).add(new THREE.Vector3(...s.aim));
+    key.target.position.set(...s.aim);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.5, far: 40 });
+    key.shadow.bias = -0.0006;
+    key.shadow.normalBias = 0.04;
+    key.shadow.radius = 5;
+    const rim = new THREE.DirectionalLight(0xffffff, 1.6);
+    rim.position.set(6, 5, -8);
+    scene.add(key, key.target, rim);
+
+    // the floor is the same paper as the wall: only the shadow and a soft reflection tell them apart
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: dark ? 0.62 : 0.3 }));
+    shade.rotation.x = -Math.PI / 2;
+    shade.receiveShadow = true;
+    const mirror = new Reflector(new THREE.PlaneGeometry(60, 60), {
+      textureWidth: 1024,
+      textureHeight: 640,
+      clipBias: 0.002,
+      multisample: 0,
+      shader: {
+        name: "Gloss",
+        uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, k: { value: dark ? 0.62 : 0.4 } },
+        vertexShader: "uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW; void main(){ vUv = textureMatrix * vec4(position, 1.0); vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: `uniform sampler2D tDiffuse; uniform float k; varying vec4 vUv; varying vec3 vW;
+          void main(){
+            vec2 uv = vUv.xy / vUv.w;
+            vec4 q = vec4(0.0); float n = 0.0;
+            for (int i = -3; i <= 3; i++) for (int j = -1; j <= 1; j++) {
+              float w = 1.0 - abs(float(i)) * 0.2;
+              q += texture2D(tDiffuse, uv + vec2(float(j) * 0.0022, float(i) * 0.0045)) * w; n += w;
+            }
+            q /= n;
+            vec3 e = normalize(cameraPosition - vW);
+            float f = 0.14 + 0.86 * pow(1.0 - max(e.y, 0.0), 3.0);
+            gl_FragColor = vec4(min(q.rgb / max(q.a, 0.001), vec3(4.0)), q.a * f * k * (1.0 - smoothstep(5.0, 13.0, length(vW.xz))));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      },
+    });
+    (mirror.material as THREE.ShaderMaterial).transparent = true;
+    (mirror.material as THREE.ShaderMaterial).depthWrite = false;
+    mirror.rotation.x = -Math.PI / 2;
+    mirror.position.y = -0.004;
+    // the reflection holds only the subject, on nothing
+    const draw = mirror.onBeforeRender;
+    mirror.onBeforeRender = function (this: THREE.Object3D, ...a: Parameters<typeof draw>) {
+      const r = a[0] as THREE.WebGLRenderer;
+      const alpha = r.getClearAlpha();
+      shade.visible = false;
+      scene.background = null;
+      r.setClearAlpha(0);
+      r.setScissorTest(false);
+      draw.apply(this, a);
+      r.setScissorTest(true);
+      r.setClearAlpha(alpha);
+      scene.background = color;
+      shade.visible = true;
+    };
+    scene.add(mirror, shade);
+    trash.push(mirror, shade.material);
+    return { s, scene, body, model, side, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
+  });
+
+  let w = 1;
+  let h = 1;
+  const resize = () => {
+    w = canvas.clientWidth || 1;
+    h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, w < 900 ? 1.75 : 1.5));
+    renderer.setSize(w, h, false);
+  };
+  resize();
+
+  const aim = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const place = (r: (typeof rooms)[number], p: number, px: number, py: number) => {
+    const { s, cam } = r;
+    const narrow = w < 900;
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+    aim.set(...s.aim);
+    eye.set(...s.eye).sub(aim);
+    const half = Math.tan((s.fov * Math.PI) / 360);
+    // room for the subject: the half of the screen the words don't use, or the top half of a phone
+    const fit = Math.max(eye.length(), s.wide / ((narrow ? 0.98 : 0.56) * 2 * half * cam.aspect), narrow ? 5.6 / (0.44 * 2 * half) : 0);
+    const e = p * p * (3 - 2 * p);
+    const d = fit * (s.near[0] + (s.near[1] - s.near[0]) * e);
+    const yaw = s.swing[0] + (s.swing[1] - s.swing[0]) * e + r.yaw + px * 0.1;
+    eye.setLength(d).applyAxisAngle(Y, -yaw);
+    eye.y = Math.max(0.6, eye.y + py * -0.7);
+    cam.position.copy(aim).add(eye);
+    cam.lookAt(aim);
+    cam.updateMatrixWorld();
+    // then slide the whole camera, so the subject sits beside the words
+    across.setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(narrow ? 0 : 2 * half * d * cam.aspect * (r.side === "left" ? 0.215 : -0.215));
+    up.setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(narrow ? -2 * half * d * 0.215 : 0);
+    cam.position.add(across).add(up);
+    cam.position.y = Math.max(0.35, cam.position.y);
+    cam.updateMatrixWorld();
+  };
+
+  // build every shader off the main thread, one project at a time, before anything is shown
+  for (const r of rooms) {
+    place(r, 0, 0, 0);
+    r.model.set(0.3, 0, 0);
+    await renderer.compileAsync(r.scene, r.cam);
+  }
+
+  const ray = new THREE.Raycaster();
+  const at = new THREE.Vector2();
+  const point = (i: number, x: number, y: number) => {
+    at.set((x / w) * 2 - 1, 1 - (y / h) * 2);
+    ray.setFromCamera(at, rooms[i].cam);
+    return ray.intersectObject(rooms[i].body, true)[0]?.object ?? null;
+  };
+  const pointer = { x: 0, y: 0 };
+  return {
+    resize,
+    pointer,
+    spin(i: number, v: number) {
+      rooms[i].yaw = clamp(rooms[i].yaw + v, -1.5, 1.5);
+      rooms[i].vel = v;
+    },
+    over: (i: number, x: number, y: number) => !!point(i, x, y),
+    tap: (i: number, x: number, y: number) => rooms[i].model.tap(point(i, x, y)),
+    draw(panes: Pane[], t: number, dt: number, held: boolean) {
+      for (const v of panes) {
+        const r = rooms[v.i];
+        if (!held) {
+          r.yaw = clamp(r.yaw + r.vel, -1.5, 1.5);
+          r.vel *= Math.exp(-dt * 4);
+          r.yaw *= Math.exp(-dt * 0.35);
+        }
+        r.model.set(v.p, t, dt);
+        place(r, v.p, pointer.x, pointer.y);
+        renderer.setScissor(v.x0 * w, (1 - v.y1) * h, (v.x1 - v.x0) * w, (v.y1 - v.y0) * h);
+        renderer.render(r.scene, r.cam);
+      }
+    },
+    dispose() {
+      trash.forEach((d) => d.dispose());
+      rooms.forEach((r) =>
+        r.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          m.geometry?.dispose();
+        })
+      );
+      envs.forEach((e) => e.dispose());
+      renderer.dispose();
+    },
+  };
+}
+export type Stage = Awaited<ReturnType<typeof createStage>>;
