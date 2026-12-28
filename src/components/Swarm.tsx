@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Lines } from "./lines/lines";
-import { Flex, clamp } from "./ui";
+import { Flex, canPlay, clamp } from "./ui";
 
 const SAY: [string, string][] = [
   ["AI", "Agents that work in the open: every step planned, sourced and scored."],
@@ -9,9 +9,10 @@ const SAY: [string, string][] = [
 ];
 
 export default function Swarm() {
-  const [live] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [live] = useState(canPlay);
   const root = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const under = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     if (!live) return;
@@ -23,6 +24,7 @@ export default function Swarm() {
     let raf = 0;
     let last = 0;
     let p = -1;
+    let q = 0;
     const frame = (ms: number) => {
       raf = 0;
       if (!on) return;
@@ -31,7 +33,11 @@ export default function Swarm() {
       last = ms;
       const b = el.getBoundingClientRect();
       const goal = clamp(-b.top / (b.height - cv.clientHeight));
-      p = p < 0 ? goal : p + (goal - p) * (1 - Math.exp(-dt * 8));
+      // eased twice, so a flick of the wheel starts and stops gently
+      if (p < 0) p = q = goal;
+      const e = 1 - Math.exp(-dt * 7);
+      q += (goal - q) * e;
+      p += (q - p) * e;
       eng?.draw(p, ms / 1000, dt);
     };
     const load = new IntersectionObserver(
@@ -41,8 +47,8 @@ export default function Swarm() {
         import("./lines/lines")
           .then((m) => {
             if (dead) return;
-            eng = m.createLines(cv, [...el.querySelectorAll<HTMLElement>(".swarm__say")]);
-            cv.style.opacity = "1";
+            eng = m.createLines(cv, under.current!, [...el.querySelectorAll<HTMLElement>(".swarm__say")]);
+            cv.style.opacity = under.current!.style.opacity = "1";
           })
           .catch(() => {});
       },
@@ -94,6 +100,7 @@ export default function Swarm() {
   return (
     <section ref={root} className="swarm" data-live={live || undefined} aria-label="What I work on">
       <div className="swarm__pin">
+        {live && <canvas ref={under} className="swarm__canvas" aria-hidden />}
         {live && <canvas ref={canvas} className="swarm__canvas" aria-hidden />}
         {SAY.map(([t, d]) => (
           <div key={t} className="swarm__say">

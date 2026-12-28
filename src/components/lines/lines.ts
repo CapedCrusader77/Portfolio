@@ -1,66 +1,72 @@
 import { createTimeline, stagger } from "animejs";
-import { ANSWER, GAP, K, N, QUESTION, SOURCES, STEPS, TARGET, attack, reach, thought, thread, tries, wall } from "./shapes";
+import { createGL, rgb } from "./gl";
+import { ANSWER, GAP, K, N, QUESTION, RING, SOURCES, STEPS, TARGET, attack, halves, reach, ring, thought, thread, tries, wall } from "./shapes";
 
-/** the colours each drawing runs through, left to right */
-const INK = [
-  ["#ffb04a", "#ff4d4d", "#ff6fa3"],
-  ["#ffb04a", "#ff4d4d", "#ff6fa3"],
-  ["#c8f45c", "#1fcf9f", "#1fb6d6"],
-  ["#c8f45c", "#1fcf9f", "#1fb6d6"],
-  ["#ffdc55", "#ff8a1f", "#ff4a55"],
-  ["#ffdc55", "#ff8a1f", "#ff4a55"],
-];
-const GLOW = ["#2a1a1e", "#2a1a1e", "#10292a", "#10292a", "#2b1d12", "#161817"];
+/** the colours each topic runs through, left to right */
+const AI = ["#ffb04a", "#ff4d4d", "#ff6fa3"];
+const SECURITY = ["#c8f45c", "#1fcf9f", "#1fb6d6"];
+const ROBOTICS = ["#ffdc55", "#ff8a1f", "#ff4a55"];
 const PAPER = "#161817";
-const LIT = [0.13, 0.22, 0.42, 0.95];
+/** what's behind them: one per topic, then the plain page */
+const GLOW = ["#2a1a1e", "#10292a", "#2b1d12", PAPER].map(rgb);
+const LIT = [0.14, 0.25, 0.46, 0.95, 0.036];
+/** the two moments at rest, when the ring changes colour and the lines swap places unseen */
+const REST = [2, 6];
 /** the whole section on anime's clock; the scroll moves the hand */
-export const LENGTH = 10000;
+export const LENGTH = 16000;
 
-export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
-  const c = canvas.getContext("2d", { alpha: false })!;
-  const draw = [thread(), thought(), attack(false), attack(true), tries(), thread()];
+export function createLines(canvas: HTMLCanvasElement, under: HTMLCanvasElement, says: HTMLElement[]) {
+  const c = canvas.getContext("2d")!;
+  const plan = thought();
+  const draw = [thread(), plan, halves(plan), ring(), attack(false), attack(true), ring(), ring(), tries(), ring()];
+  const gl = createGL(under, [AI, AI, AI, SECURITY, SECURITY, SECURITY, SECURITY, ROBOTICS, ROBOTICS, ROBOTICS], PAPER);
   // one value per change, 0 to 1; a line's place in the story is their sum
-  const lines = Array.from({ length: N }, () => ({ s1: 0, s2: 0, s3: 0, s4: 0, s5: 0 }));
+  const lines = Array.from({ length: N }, () => ({ s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0, s7: 0, s8: 0, s9: 0 }));
   const dots = [QUESTION, ...STEPS, ...SOURCES.map((s) => [s.x, s.y] as const), ANSWER].map(() => ({ r: 0 }));
-  const v = { think: 0, box: 0, gap: 0, patch: 0, core: 0, arm: 0, runs: 0, blocked: 0, g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, last: 1 };
+  const v = { think: 0, box: 0, gap: 0, patch: 0, core: 0, arm: 0, runs: 0, blocked: 0, g1: 0, g2: 0, g3: 0, last: 1 };
 
   const tl = createTimeline({ autoplay: false, defaults: { ease: "inOutQuad" } });
   const from = { from: "center" as const };
+  const flow = "inOutSine";
   // the thread opens into a plan
-  tl.add(lines, { s1: 1, duration: 1000, ease: "inOutCubic", delay: stagger(0.5) }, 100)
-    .add(dots, { r: 1, duration: 420, ease: "outBack(2.4)", delay: stagger(38) }, 650)
-    .add(v, { think: 1, duration: 500 }, 1300)
-    .add(v, { g1: 1, duration: 1000, ease: "linear" }, 100)
-    // the plan scatters and turns on a sandbox
-    .add(dots, { r: 0, duration: 260, ease: "inBack(2)", delay: stagger(10, from) }, 3050)
-    .add(v, { think: 0, duration: 250 }, 3000)
-    .add(v, { box: 1, duration: 800, ease: "inOutCubic" }, 3350)
-    .add(lines, { s2: 1, duration: 950, ease: "inOutCubic", delay: stagger(0.55, from) }, 3150)
-    .add(v, { g2: 1, duration: 1200, ease: "linear" }, 3150)
-    .add(v, { core: 1, duration: 450, ease: "outBack(2)" }, 3950)
-    .add(v, { gap: 1, duration: 250 }, 4000)
-    .add(v, { blocked: 1, duration: 900, ease: "outCubic" }, 4100)
+  tl.add(lines, { s1: 1, duration: 2000, ease: flow, delay: stagger(0.5) }, 100)
+    .add(dots, { r: 1, duration: 700, ease: "outBack(1.6)", delay: stagger(45) }, 1400)
+    .add(v, { think: 1, duration: 800 }, 2400)
+    // the plan closes up into a ring, and the ring changes colour
+    .add(v, { think: 0, duration: 500 }, 3700)
+    .add(dots, { r: 0, duration: 600, ease: "inOutQuad", delay: stagger(14, from) }, 3800)
+    .add(lines, { s2: 1, duration: 1500, ease: flow, delay: stagger(0.15, from) }, 4000)
+    .add(lines, { s3: 1, duration: 800, ease: flow }, 5500)
+    .add(v, { g1: 1, duration: 1400, ease: flow }, 5200)
+    // attacks grow out of it, and it squares up into a sandbox
+    .add(lines, { s4: 1, duration: 1700, ease: flow, delay: stagger(0.2) }, 6200)
+    .add(v, { box: 1, duration: 1300, ease: "inOutQuad" }, 6700)
+    .add(v, { core: 1, duration: 800, ease: "outBack(1.4)" }, 7300)
+    .add(v, { gap: 1, duration: 500 }, 7500)
+    .add(v, { blocked: 1, duration: 900, ease: "outQuad" }, 7500)
     // found, fixed, tried again
-    .add(lines, { s3: 1, duration: 600, ease: "inOutQuad", delay: stagger(0.3) }, 5050)
-    .add(v, { patch: 1, duration: 420, ease: "outCubic" }, 5450)
-    .add(v, { g3: 1, duration: 900, ease: "linear" }, 5050)
-    // everything that was thrown at the wall becomes a try at one reach
-    .add(v, { box: 0, core: 0, gap: 0, duration: 450, ease: "inCubic" }, 6700)
-    .add(lines, { s4: 1, duration: 1000, ease: "inOutCubic", delay: stagger(0.6) }, 6750)
-    .add(v, { g4: 1, duration: 1300, ease: "linear" }, 6750)
-    .add(v, { runs: 1, duration: 900, ease: "outQuad" }, 7250)
-    .add(v, { arm: 1, duration: 650, ease: "inOutCubic" }, 7950)
-    .add(v, { arm: 0, duration: 350 }, 9150)
-    .add(lines, { s5: 1, duration: 500, ease: "inOutCubic", delay: stagger(0.2) }, 9200)
-    .add(v, { g5: 1, duration: 700, ease: "linear" }, 9200)
-    .add(v, { last: 0, duration: 250 }, 9720);
+    .add(lines, { s5: 1, duration: 1100, ease: flow, delay: stagger(0.2) }, 8700)
+    .add(v, { patch: 1, duration: 700, ease: "inOutQuad" }, 9200)
+    // back to the ring
+    .add(v, { core: 0, box: 0, gap: 0, duration: 800, ease: "inOutQuad" }, 10200)
+    .add(lines, { s6: 1, duration: 1400, ease: flow, delay: stagger(0.15) }, 10200)
+    .add(lines, { s7: 1, duration: 700, ease: flow }, 11600)
+    .add(v, { g2: 1, duration: 1300, ease: flow }, 11300)
+    // which unfolds into every way of making one reach
+    .add(lines, { s8: 1, duration: 1700, ease: flow, delay: stagger(0.3) }, 12250)
+    .add(v, { runs: 1, duration: 1300, ease: "outQuad" }, 12900)
+    .add(v, { arm: 1, duration: 800, ease: "inOutQuad" }, 13700)
+    .add(v, { arm: 0, duration: 500 }, 14900)
+    .add(lines, { s9: 1, duration: 900, ease: flow, delay: stagger(0.1) }, 14900)
+    .add(v, { g3: 1, duration: 1000, ease: flow }, 14950)
+    .add(v, { last: 0, duration: 500, ease: "inQuad" }, 15450);
   says.forEach((el, i) => {
-    const [a, b] = [[700, 2950], [3700, 6550], [7300, 9150]][i];
+    const [a, b] = [[900, 3500], [6400, 9700], [12400, 14600]][i];
     const kids = [...el.children];
     el.style.visibility = "visible";
-    tl.set(kids, { opacity: 0, translateY: 70 }, 0)
-      .add(kids, { opacity: 1, translateY: 0, duration: 420, ease: "outCubic", delay: stagger(110) }, a)
-      .add(kids, { opacity: 0, translateY: -60, duration: 300, ease: "inCubic", delay: stagger(50) }, b);
+    tl.set(kids, { opacity: 0, translateY: 150 }, 0)
+      .add(kids, { opacity: 1, translateY: 0, duration: 1100, ease: "outQuad", delay: stagger(160) }, a)
+      .add(kids, { opacity: 0, translateY: -150, duration: 900, ease: "inQuad", delay: stagger(80) }, b);
   });
 
   let w = 1;
@@ -69,30 +75,25 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
   let cy = 0;
   let u = 1;
   let narrow = false;
-  let ink: CanvasGradient[] = [];
-  let glow: CanvasGradient[] = [];
+  let d = 1;
+  let ink: Record<"ai" | "security" | "robotics", CanvasGradient>;
+  const across = (l: string[]) => {
+    const g = c.createLinearGradient(cx - u * 1.25, cy - u * 0.55, cx + u * 1.25, cy + u * 0.55);
+    l.forEach((x, i) => g.addColorStop(i / (l.length - 1), x));
+    return g;
+  };
   const resize = () => {
     w = canvas.clientWidth || 1;
     h = canvas.clientHeight || 1;
-    const d = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(w * d);
-    canvas.height = Math.round(h * d);
+    d = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = under.width = Math.round(w * d);
+    canvas.height = under.height = Math.round(h * d);
     c.setTransform(d, 0, 0, d, 0, 0);
     narrow = w < 900;
     u = narrow ? Math.min(w * 0.345, h * 0.25) : Math.min(w * 0.215, h * 0.44);
     cx = narrow ? w * 0.5 : w * 0.675;
     cy = h * (narrow ? 0.36 : 0.5);
-    ink = INK.map((l) => {
-      const g = c.createLinearGradient(cx - u * 1.25, cy - u * 0.55, cx + u * 1.25, cy + u * 0.55);
-      l.forEach((x, i) => g.addColorStop(i / (l.length - 1), x));
-      return g;
-    });
-    glow = GLOW.map((x) => {
-      const g = c.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.62);
-      g.addColorStop(0, x);
-      g.addColorStop(1, PAPER);
-      return g;
-    });
+    ink = { ai: across(AI), security: across(SECURITY), robotics: across(ROBOTICS) };
   };
   resize();
 
@@ -102,6 +103,7 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
   let hit = 9;
   const hitAt = { x: 0, y: 0 };
   const px = new Float32Array(N * K * 2);
+  const how = new Float32Array(N * 4);
   const X = (x: number) => cx + x * u;
   const Y = (y: number) => cy + y * u;
   const disc = (x: number, y: number, r: number) => (c.beginPath(), c.arc(X(x), Y(y), Math.max(0, r), 0, 7));
@@ -118,7 +120,8 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
     c.beginPath();
     for (let i = 0; i <= 160; i++) {
       const a = a0 + ((a1 - a0) * i) / 160;
-      const r = wall(a) + grow;
+      // it starts as the ring and squares up
+      const r = RING + (wall(a) - RING) * v.box + grow;
       c.lineTo(X(Math.cos(a) * r), Y(Math.sin(a) * r));
     }
   };
@@ -143,37 +146,33 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
       hand.y += (to.y - hand.y) * e;
       hand.on += (to.on - hand.on) * (1 - Math.exp(-dt * 5));
 
-      c.globalCompositeOperation = "source-over";
       c.globalAlpha = 1;
-      const at = v.g1 + v.g2 + v.g3 + v.g4 + v.g5;
-      const g = Math.floor(at);
-      c.fillStyle = PAPER;
-      c.fillRect(0, 0, w, h);
-      for (const [i, a] of [[g, 1 - (at - g)], [g + 1, at - g]]) {
-        if (a <= 0 || i > 5) continue;
-        c.globalAlpha = a;
-        c.fillStyle = glow[i];
-        c.fillRect(0, 0, w, h);
-      }
+      c.clearRect(0, 0, w, h);
+      c.lineJoin = c.lineCap = "round";
+      const at = v.g1 + v.g2 + v.g3;
+      const g = Math.min(2, Math.floor(at));
+      const glow = GLOW[g].map((x, i) => x + (GLOW[g + 1][i] - x) * (at - g));
 
       // where every point is now: between two drawings, breathing a little, shying from the pointer
       const push = hand.on * (1 - v.arm);
       const ring = hit * 2.6;
       const wave = Math.exp(-hit * 2) * 0.16;
-      const pile: number[][] = Array.from({ length: INK.length * LIT.length }, () => []);
+      const dim = (narrow ? 0.6 : 1) * v.last * (1 - v.arm * 0.4);
+      // at the very end the ring draws in to a point
+      const close = u * d * (0.25 + 0.75 * v.last);
+      const [mx, my] = [cx * d, cy * d];
       for (let i = 0; i < N; i++) {
         const l = lines[i];
-        const s = l.s1 + l.s2 + l.s3 + l.s4 + l.s5;
-        const q = Math.min(4, Math.floor(s));
+        const s = l.s1 + l.s2 + l.s3 + l.s4 + l.s5 + l.s6 + l.s7 + l.s8 + l.s9;
+        const q = Math.min(8, Math.floor(s));
         const f = s - q;
+        const m = REST.includes(q) ? (f < 0.5 ? 0 : 1) : f;
         const A = draw[q].at;
         const B = draw[q + 1].at;
-        const belly = Math.sin(f * Math.PI) * 0.22;
         for (let k = 0; k < K; k++) {
           const o = (i * K + k) * 2;
-          let x = A[o] + (B[o] - A[o]) * f;
-          let y = A[o + 1] + (B[o + 1] - A[o + 1]) * f;
-          if (belly) (x += belly * Math.sin(i * 0.021 + k * 0.09)), (y += belly * Math.cos(i * 0.017 + k * 0.13));
+          let x = A[o] + (B[o] - A[o]) * m;
+          let y = A[o + 1] + (B[o + 1] - A[o + 1]) * m;
           if (push > 0.01) {
             const dx = x - hand.x;
             const dy = y - hand.y;
@@ -190,32 +189,21 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
             const z = (wave * Math.exp(-((d - ring) * (d - ring)) * 40)) / d;
             (x += dx * z), (y += dy * z);
           }
-          px[o] = cx + x * u;
-          px[o + 1] = cy + y * u;
+          px[o] = mx + x * close;
+          px[o + 1] = my + y * close;
         }
-        const n = f < 0.5 ? q : q + 1;
-        pile[n * LIT.length + draw[n].lit[i]].push(i);
+        const la = draw[q].lit[i];
+        const lb = draw[q + 1].lit[i];
+        how[i * 4] = q;
+        how[i * 4 + 1] = f;
+        how[i * 4 + 2] = (LIT[la] + (LIT[lb] - LIT[la]) * f) * dim;
+        how[i * 4 + 3] = (la === 3 ? 1 - f : 0) + (lb === 3 ? f : 0);
       }
-      c.globalCompositeOperation = "lighter";
-      c.lineJoin = "round";
-      c.lineCap = "round";
-      pile.forEach((list, z) => {
-        if (!list.length) return;
-        const lit = z % LIT.length;
-        c.strokeStyle = lit === 3 && z >> 2 === 2 ? "#ff5a4d" : ink[z >> 2];
-        c.lineWidth = lit === 3 ? 1.3 : narrow ? 0.7 : 0.9;
-        c.globalAlpha = LIT[lit] * (narrow ? 0.55 : 1) * v.last * (z >> 2 === 4 ? 1 - v.arm * 0.4 : 1);
-        c.beginPath();
-        for (const i of list) {
-          let o = i * K * 2;
-          c.moveTo(px[o], px[o + 1]);
-          for (let k = 1; k < K; k++) (o += 2), c.lineTo(px[o], px[o + 1]);
-        }
-        c.stroke();
-      });
+      gl?.draw(px, how, [mx, my], u * d, Math.max(1, d * (narrow ? 0.75 : 1)), glow);
 
       // work travelling along the lines
-      const run = v.think + v.box;
+      const l0 = lines[N >> 1];
+      const run = Math.max(v.think, v.box, l0.s2 * (1 - l0.s4), l0.s6 * (1 - l0.s8));
       if (run > 0.02) {
         c.fillStyle = "#fff";
         for (let j = 0; j < 70; j++) {
@@ -226,11 +214,10 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
           const f = at - k;
           c.globalAlpha = run * 0.9 * Math.sin((at / (K - 1)) * Math.PI);
           c.beginPath();
-          c.arc(px[o] + (px[o + 2] - px[o]) * f || 0, px[o + 1] + (px[o + 3] - px[o + 1]) * f || 0, narrow ? 1.1 : 1.7, 0, 7);
+          c.arc((px[o] + (px[o + 2] - px[o]) * f) / d || 0, (px[o + 1] + (px[o + 3] - px[o + 1]) * f) / d || 0, narrow ? 1.1 : 1.7, 0, 7);
           c.fill();
         }
       }
-      c.globalCompositeOperation = "source-over";
       c.globalAlpha = 1;
 
       /* ---- AI ---- */
@@ -239,7 +226,7 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
         spots.forEach(([x, y, r, off], i) => {
           const R = r * u * dots[i].r;
           disc(x, y, R);
-          c.fillStyle = off ? PAPER : i === 0 || i === spots.length - 1 ? "#f1f0ec" : ink[1];
+          c.fillStyle = off ? PAPER : i === 0 || i === spots.length - 1 ? "#f1f0ec" : ink.ai;
           c.fill();
           c.lineWidth = off ? 1.5 : Math.max(2, u * 0.012);
           c.strokeStyle = off ? "#7d7a76" : PAPER;
@@ -264,12 +251,12 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
       if (v.box > 0.01) {
         const open = 0.085 * v.gap * (1 - v.patch);
         const a0 = GAP + open;
-        box(a0, a0 + (Math.PI * 2 - open * 2) * v.box);
-        c.strokeStyle = ink[2];
+        c.globalAlpha = v.box;
+        box(a0, a0 + Math.PI * 2 - open * 2);
+        c.strokeStyle = ink.security;
         c.lineWidth = Math.max(3, u * 0.026);
         c.stroke();
         if (v.patch > 0.01) {
-          c.globalAlpha = v.box;
           box(GAP - 0.13 * v.patch, GAP + 0.13 * v.patch, 0.0);
           c.strokeStyle = "#f1f0ec";
           c.lineWidth = Math.max(4, u * 0.05);
@@ -299,7 +286,7 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
       }
 
       /* ---- robotics ---- */
-      if (v.runs > 0.01) label(`${Math.round(N * v.runs).toLocaleString("en-US")} simulated tries`, -0.55, narrow ? 1.2 : 1.13, Math.min(1, v.runs * 3) * (1 - v.g5), "center", true);
+      if (v.runs > 0.01) label(`${Math.round(N * v.runs).toLocaleString("en-US")} simulated tries`, -0.55, narrow ? 1.2 : 1.13, Math.min(1, v.runs * 3) * (1 - v.g3), "center", true);
       if (v.arm > 0.01) {
         // the real one: goes for the pointer, or keeps practising the reach
         const on = hand.on;
@@ -315,7 +302,7 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
         for (let i = 0; i < 3; i++) {
           const [a, b] = [P[i], P[i + 1]];
           const l = [a[0] + (b[0] - a[0]) * v.arm, a[1] + (b[1] - a[1]) * v.arm];
-          for (const [width, paint] of [[wide[i], ink[4]], [wide[i] * 0.72, PAPER], [wide[i] * 0.1, ink[4]]] as [number, string | CanvasGradient][]) {
+          for (const [width, paint] of [[wide[i], ink.robotics], [wide[i] * 0.72, PAPER], [wide[i] * 0.1, ink.robotics]] as [number, string | CanvasGradient][]) {
             c.beginPath();
             c.moveTo(a[0], a[1]);
             c.lineTo(l[0], l[1]);
@@ -352,6 +339,7 @@ export function createLines(canvas: HTMLCanvasElement, says: HTMLElement[]) {
     },
     dispose() {
       tl.revert();
+      gl?.dispose();
     },
   };
 }

@@ -308,7 +308,7 @@ input[type="range"] { accent-color: #efa31a; }
 
 /* ---------- ball bearings ---------- */
 .swarm { background: var(--black); color: #f1f0ec; }
-.swarm[data-live] { height: 520svh; }
+.swarm[data-live] { height: 960svh; }
 .swarm[data-live] .swarm__pin { position: sticky; top: 0; height: 100svh; overflow: hidden; }
 .swarm__pin { padding: clamp(80px, 14vh, 150px) var(--gutter); }
 .swarm__canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.8s; touch-action: pan-y; cursor: grab; }

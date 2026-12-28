@@ -6,7 +6,7 @@ import { rng } from "../mech/kit";
  */
 export const N = 1000;
 export const K = 40;
-export type Drawing = { at: Float32Array; /** how brightly each line is drawn, 0 to 3 */ lit: Uint8Array };
+export type Drawing = { at: Float32Array; /** how brightly each line is drawn: 0 to 3, or 4 for one of the many that make up a ring */ lit: Uint8Array };
 
 const PI = Math.PI;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -23,6 +23,33 @@ export const thread = () => make((i, put) => {
   for (let k = 0; k < K; k++) put(k, -3.4 + (k / (K - 1)) * 5.4, 0.0015 * ((i % 9) - 4));
   return i % 3 ? 0 : 1;
 });
+
+/*
+ * The ring every drawing settles into before the next one grows out of it. Each line is half a turn, so there are
+ * always N / 2 of them side by side: which line starts where can change at rest without anything showing.
+ */
+export const RING = 0.66;
+const arc = (put: (k: number, x: number, y: number) => void, start: number, sweep: number, r: number) => {
+  for (let k = 0; k < K; k++) {
+    const a = start + (sweep * k) / (K - 1);
+    put(k, Math.cos(a) * r, Math.sin(a) * r);
+  }
+};
+const lane = (f: number) => RING + (f - 0.5) * 0.05;
+/** starting points spread evenly round it */
+export const ring = () => make((i, put) => (arc(put, (i / N) * PI * 2, PI, lane(((i * 377) % N) / N)), 4));
+/** two halves, left to right over the top and under the bottom, each line on the side it's already on */
+export const halves = (d: Drawing) => {
+  const mid = (i: number) => d.at[(i * K + 24) * 2 + 1];
+  const rank = new Uint16Array(N);
+  Array.from({ length: N }, (_, i) => i).sort((a, b) => mid(a) - mid(b)).forEach((i, n) => (rank[i] = n));
+  return make((i, put) => {
+    const top = rank[i] < N / 2;
+    const out = (top ? N / 2 - rank[i] : rank[i] - N / 2) / (N / 2);
+    arc(put, PI, top ? PI : -PI, lane(out));
+    return 4;
+  });
+};
 
 /* ---- AI: a question becomes steps, steps go to sources, and what holds up meets in one answer ---- */
 export const QUESTION = [-1.3, 0] as const;
