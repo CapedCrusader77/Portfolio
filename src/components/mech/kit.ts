@@ -919,6 +919,8 @@ export function weather<T extends THREE.MeshStandardMaterial>(mat: T, maps: Weat
       .replace(
         "#include <lights_physical_fragment>",
         `#include <lights_physical_fragment>
+        // flake lies under lacquer, so it can't flare white at a glancing angle the way bare metal does; only the lacquer may
+        material.specularF90 *= mix(1.0, 0.1, wxCandy);
         #ifdef USE_CLEARCOAT
           material.clearcoat *= (1.0 - wxChip) * (1.0 - wxDirt * 0.85) * (1.0 - wxLine);
           material.clearcoatRoughness = clamp(material.clearcoatRoughness + (wxF.g * 0.22 + 0.04) * wxAmt, 0.03, 1.0);
@@ -941,6 +943,6 @@ export function weather<T extends THREE.MeshStandardMaterial>(mat: T, maps: Weat
         }`
       );
   };
-  mat.customProgramCacheKey = () => "wx3";
+  mat.customProgramCacheKey = () => "wx4";
   return mat;
 }

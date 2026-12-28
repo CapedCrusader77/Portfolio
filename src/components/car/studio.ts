@@ -31,8 +31,9 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THRE
   // on a coloured backdrop the metal picks that colour up
   const b = backdrop;
   add(new THREE.SphereGeometry(30, 24, 12), b ? light(0.3, b.r, b.g, b.b) : light(0.02, 1, 0.95, 0.9), [0, 0, 0]);
-  // overhead softbox, bright down the middle and feathered at its edges: the broad sheen on roof and bonnet
-  add(new THREE.PlaneGeometry(5, 13), light(2.6, 1, 0.97, 0.93, soft([[0, 0], [0.22, 0.75], [0.5, 1], [0.78, 0.75], [1, 0]], false)), [0, 9, 0], [Math.PI / 2, 0, 0]);
+  // overhead light. Over the car it's three separate strips with darkness between them: black paint has no colour of
+  // its own to show, so it needs edges to reflect. Pictures on a backdrop keep one broad softbox
+  add(new THREE.PlaneGeometry(5, 13), light(2.6, 1, 0.97, 0.93, soft(backdrop ? [[0, 0], [0.22, 0.75], [0.5, 1], [0.78, 0.75], [1, 0]] : [[0, 0], [0.16, 0.5], [0.24, 0.5], [0.3, 0.02], [0.42, 0.02], [0.47, 1], [0.53, 1], [0.58, 0.02], [0.7, 0.02], [0.76, 0.5], [0.84, 0.5], [1, 0]], false)), [0, 9, 0], [Math.PI / 2, 0, 0]);
   // two long tubes running nose to tail: these draw the thin lines that trace the shoulders
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.3, 0.12, 17), light(26, 1, 0.98, 0.95), [4.4 * s, 5.4, 0]);
   // a low tube down each side: the bright line that picks out the shoulder crease and the scallop in the door

@@ -221,18 +221,18 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     scene.add(kicker);
 
     /* ---------------- materials ---------------- */
-    // black lacquer over fine metal flake: nearly all of what you see is the clearcoat reflecting the studio
+    // black with a bronze pearl: the flake only shows where light rolls over a curve, the rest is lacquer reflecting the studio
     const paint = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0x131415),
-      metalness: 0.72,
-      roughness: 0.36,
+      color: new THREE.Color(0x1a1009),
+      metalness: 1,
+      roughness: 0.3,
       clearcoat: 1,
-      clearcoatRoughness: 0.018,
+      clearcoatRoughness: 0.01,
       side: THREE.DoubleSide,
     });
     const carbon = weave(new THREE.MeshPhysicalMaterial({ color: 0x17161a, metalness: 0.35, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
     // satin carbon for the working aero: splitter, louvres, tail lip
-    const satin = weave(new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.62, clearcoat: 0.2, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+    const satin = weave(new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.55, specularIntensity: 0.2, side: THREE.DoubleSide }));
     const gloss = new THREE.MeshPhysicalMaterial({ color: 0x040404, metalness: 0.2, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02, side: THREE.DoubleSide });
     const matteBlack = new THREE.MeshStandardMaterial({ color: 0x060606, metalness: 0.1, roughness: 0.82, side: THREE.DoubleSide });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xd9d5ce, metalness: 1, roughness: 0.08 });
@@ -256,7 +256,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     const accentGlow = new THREE.MeshStandardMaterial({ color: 0xfff4e4, emissive: 0xffe9cf, emissiveIntensity: 0.4, roughness: 0.35 });
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffdcb8, emissiveIntensity: 0.2, roughness: 0.3 });
     const armour = weather(
-      new THREE.MeshPhysicalMaterial({ color: paint.color, metalness: 0.5, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.1, envMapIntensity: 0.95 }),
+      new THREE.MeshPhysicalMaterial({ color: 0x131415, metalness: 0.5, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.1, envMapIntensity: 0.95 }),
       wx,
       { wear: 0.7, grime: 0.7, lines: 0.9 }
     );
