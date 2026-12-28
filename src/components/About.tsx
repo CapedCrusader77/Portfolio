@@ -20,15 +20,20 @@ const SAY = "I build AI that explains itself, defences you can test by attacking
 export function About() {
   const [live] = useState(canPlay);
   const ref = useRef<HTMLElement>(null);
-  usePlayhead(ref, live, (s) => {
+  usePlayhead(ref, live, (at) => {
     const el = ref.current!;
+    // it takes over from the opening scene the moment it's pinned, in the same colour, so there's no seam
+    const here = el.getBoundingClientRect().top <= 0.5;
+    if (here !== ("in" in el.dataset)) here ? (el.dataset.in = "") : delete el.dataset.in;
+    const come = smooth(at, -0.06, 0.55);
+    const s = at - 0.5;
     const say = el.querySelector<HTMLElement>(".about__say")!;
     const n = (s + 0.55) / 1.55;
     const w = say.children;
     for (let i = 0; i < w.length; i++) (w[i] as HTMLElement).style.opacity = String(0.13 + 0.87 * clamp((n * (w.length + 4) - i) / 4));
     const gone = smooth(s, 1.15, 1.75);
-    say.style.transform = `translateY(${-gone * 46}vh) scale(${1 - gone * 0.12})`;
-    say.style.opacity = String(1 - gone);
+    say.style.transform = `translateY(${-gone * 46}vh) scale(${(0.35 + 0.65 * come) * (1 - gone * 0.12)})`;
+    say.style.opacity = String((1 - gone) * clamp(come * 1.8));
     const nums = el.querySelectorAll<HTMLElement>(".about__nums > div");
     nums.forEach((d, i) => {
       const k = smooth(s, 1.35 + i * 0.13, 1.95 + i * 0.13);

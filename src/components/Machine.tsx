@@ -5,10 +5,12 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "./car/car";
-import { studioEnvironment, wetFloor } from "./car/studio";
+import { studioEnvironment, stageFloor } from "./car/studio";
 import { ledWall, WALL, WALL_H, WALL_INK } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
 import Poster from "./Poster";
+import { lens } from "./mech/lens";
+import { FACING, PUPIL, optic } from "./mech/optic";
 import { makeRig, onto, piston, ride, type BoneName, type Stop } from "./mech/rig";
 import { attach, robotParts, segPose, type Pose } from "./mech/robot";
 
@@ -130,12 +132,18 @@ const WORDS: [number, string, number, number][] = [
 /** how far behind the machine the wall stands */
 const WALL_BACK = 6.2;
 
+/** the share of the scroll in which the car becomes the robot; the rest flies the camera in through its eye */
+const CHANGE = 4.6 / 6.7;
+/** how far into that flight the camera passes the glass */
+const IN = 0.46;
+
 /** The opening scene: a car on a launch stage takes itself apart and stands up as a robot while the page scrolls. */
 export default function Machine({ intro }: { intro: ReactNode }) {
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const introRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const veilRef = useRef<HTMLDivElement>(null);
   const countRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -243,7 +251,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     // lit LED signatures: the running lights up front and the tail bar are the only things on the car that glow
     const drl = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e2, emissiveIntensity: 4.6, roughness: 0.3 });
     const lightRed = new THREE.MeshStandardMaterial({ color: 0x3c0a07, emissive: 0xff1a10, emissiveIntensity: 2.1, roughness: 0.4 });
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe3c4, emissiveIntensity: 5, roughness: 0.3 });
+    const eyeMat = optic();
     const caliper = new THREE.MeshPhysicalMaterial({ color: 0xd8a21c, metalness: 0.3, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.1 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x232224, metalness: 1, roughness: 0.34 });
     const rimFace = new THREE.MeshStandardMaterial({ color: 0xb9b5af, metalness: 1, roughness: 0.2, side: THREE.DoubleSide });
@@ -593,7 +601,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     }
 
     /* ---------------- floor ---------------- */
-    const { floor: reflector, u: floorU } = wetFloor(wx.noise);
+    const { floor: reflector, u: floorU } = stageFloor(wx.noise);
     reflector.position.y = -0.008;
     scene.add(reflector);
 
@@ -773,6 +781,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     let h = 0;
     let progress = 0;
     let targetProgress = 0;
+    let dive = 0;
+    let targetDive = 0;
     let raf = 0;
     let visible = false;
     let yaw = 0;
@@ -804,7 +814,9 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     };
     const onScroll = () => {
       const r = section.getBoundingClientRect();
-      targetProgress = clamp(-r.top / Math.max(1, r.height - window.innerHeight));
+      const s = clamp(-r.top / Math.max(1, r.height - window.innerHeight));
+      targetProgress = clamp(s / (reduce ? 1 : CHANGE));
+      targetDive = reduce ? 0 : clamp((s - CHANGE) / (1 - CHANGE));
     };
     const onPointer = (e: PointerEvent) => {
       pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -836,6 +848,11 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     let frame = 0;
     const tmpCam = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
+    const eyeAt = new THREE.Vector3();
+    const eyeOut = new THREE.Vector3();
+    const barrel = lens("#dadad6");
+    scene.add(barrel.g);
+    const outside: THREE.Object3D[] = [machine, wall.mesh, reflector, shadowPlane, sparkPoints];
     const strutA = new THREE.Vector3();
     const strutB = new THREE.Vector3();
 
@@ -847,6 +864,10 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const t = clock.elapsedTime;
       const pPrev = progress;
       progress += (targetProgress - progress) * (reduce ? 1 : 0.07);
+      dive += (targetDive - dive) * (reduce ? 1 : 0.1);
+      // the arrival has to be exact, because the next section takes over from there
+      if (targetDive === 1 && dive > 0.985) dive = 1;
+      const steady = 1 - stage(dive, 0, 0.3);
 
 
       rig.update(progress);
@@ -911,7 +932,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       // once it is a robot it comes alive: head tracks the pointer, chest breathes
       const mechAmt = stage(progress, 0.93, 1);
       if (mechAmt > 0.001 && !reduce) {
-        eTmp.set(pointer.y * 0.22 * mechAmt, (pointer.x * 0.42 + Math.sin(t * 0.7) * 0.08) * mechAmt, 0);
+        // (and looks straight back at the camera as it comes in)
+        eTmp.set(pointer.y * 0.22 * mechAmt * steady, (pointer.x * 0.42 + Math.sin(t * 0.7) * 0.08) * mechAmt * steady, 0);
         headPart.o.quaternion.multiply(qTmp.setFromEuler(eTmp));
       }
 
@@ -946,8 +968,10 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const yawTarget = pointer.x * 0.1 * (dragging ? 0 : 1) + Math.sin(t * 0.22) * 0.32 * idle * (dragging ? 0 : 1);
       contactMat.opacity = 1 - stage(progress, 0.04, 0.4) * 0.55;
       yaw += (yawTarget - yaw) * 0.06;
-      machine.rotation.y = yaw + userYaw;
-      machine.position.y = Math.sin(t * 1.3) * 0.02 * mechAmt;
+      // turned round by hand, it turns back to face the way in
+      const front = Math.round((yaw + userYaw) / (PI * 2)) * PI * 2;
+      machine.rotation.y = mix(front, yaw + userYaw, steady);
+      machine.position.y = Math.sin(t * 1.3) * 0.02 * mechAmt * steady;
 
       // camera: low three-quarter car shot → full-height heroic portrait
       // camera orbits the machine through seven stations, then settles into a low heroic angle
@@ -990,8 +1014,35 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       put(wi, wall.u.b, wall.u.rb);
       wall.u.swap.value = wi ? clamp((progress - WORDS[wi][0]) / 0.022) : 1;
       wall.u.flood.value = flood;
+      floorU.flood.value = flood;
       floorU.back.value.setRGB(mix(0.0021, 0.6, flood), mix(0.0021, 0.59, flood), mix(0.0021, 0.57, flood));
+      // in: the last stretch is covered evenly by eye, so distance shrinks by the same share each moment
+      const into = stage(dive, 0.02, IN);
+      const inside = dive > IN;
+      if (dive > 0.001) {
+        head.updateWorldMatrix(true, false);
+        eyeAt.copy(PUPIL).applyMatrix4(head.matrixWorld);
+        eyeOut.copy(FACING).transformDirection(head.matrixWorld);
+        const from = tmpCam.copy(camera.position).sub(eyeAt);
+        const far = from.length();
+        const d = far * Math.pow(0.011 / far, into);
+        from.normalize().lerp(eyeOut, stage(into, 0.05, 0.6)).normalize();
+        camera.position.copy(eyeAt).addScaledVector(from, d);
+        lookAt.lerp(eyeAt, stage(into, 0, 0.2));
+      }
+      const near = dive > 0.2 ? 0.006 : 0.1;
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
       camera.lookAt(lookAt);
+      if (inside !== barrel.g.visible) {
+        barrel.g.visible = inside;
+        for (const o of outside) o.visible = !inside;
+        if (!inside) barrel.dark();
+      }
+      if (inside) barrel.set(clamp((dive - IN) / (0.975 - IN)), t, camera);
+      bloom.strength = 0.32 + (inside ? -0.24 : -0.12 * stage(dive, 0.1, 0.3));
       // open with the car raised, leaving the floor for the words; the robot stands dead centre
       const poster = 1 - stage(progress, 0.02, 0.28);
       camera.setViewOffset(w, h, 0, h * (w >= 860 ? 0.085 : 0.13) * poster, w, h);
@@ -1061,8 +1112,9 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const facing = Math.cos(cam.a - machine.rotation.y);
       lightRed.emissiveIntensity = 1.4 + 1.8 * clamp(0.2 - facing * 2);
       const eyeOn = stage(progress, 0.86, 0.98);
-      eyeMat.emissiveIntensity = 4.4 * eyeOn + 0.2 + powerFlash * 6 - (eyeOn > 0.9 && Math.sin(t * 41) > 0.985 ? 2.5 : 0);
-      eyeLight.intensity = 0.5 * stage(progress, 0.88, 1) + powerFlash * 10;
+      eyeMat.u.power.value = (4.4 * eyeOn + 0.2 + powerFlash * 6 - (eyeOn > 0.9 && Math.sin(t * 41) > 0.985 ? 2.5 : 0)) / 4.6;
+      eyeMat.u.time.value = t;
+      eyeLight.intensity = 0.12 * stage(progress, 0.88, 1) + powerFlash * 4;
       coreMat.emissiveIntensity = (0.2 + 4 * stage(progress, 0.84, 0.98)) * (0.86 + 0.14 * Math.sin(t * 4)) + powerFlash * 6;
       chestLight.intensity = 1.6 * stage(progress, 0.88, 1) + powerFlash * 24;
       accentGlow.emissiveIntensity = 0.4 + 2.2 * stage(progress, 0.6, 0.95);
@@ -1074,7 +1126,13 @@ export default function Machine({ intro }: { intro: ReactNode }) {
         el.style.visibility = o < 0.01 ? "hidden" : "visible";
       };
       show(introRef.current, 1 - stage(progress, 0.012, 0.05));
-      show(endRef.current, stage(progress, 0.965, 0.99));
+      show(endRef.current, stage(progress, 0.965, 0.99) * (1 - stage(dive, 0.02, 0.16)));
+      // through the dark of the pupil, and out into the page's own colour
+      const f = dive < IN ? stage(dive, IN - 0.035, IN) : 1 - stage(dive, IN, IN + 0.06);
+      const veil = veilRef.current!;
+      const end = stage(dive, 0.93, 0.985);
+      veil.style.opacity = String(Math.max(f, end));
+      veil.style.background = end > 0 ? "#dadad6" : "#050404";
 
       composer.render();
     };
@@ -1111,6 +1169,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       window.clearTimeout(bakeTimer);
       gone = true;
       wall.dispose();
+      barrel.dispose();
       io.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", onScroll);
@@ -1139,6 +1198,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       <div className="machine__stage">
         <Poster />
         <canvas ref={canvasRef} className="machine__canvas" data-cursor="Drag" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
+        <div ref={veilRef} className="machine__veil" aria-hidden />
         <div ref={introRef} className="machine__intro">
           {intro}
         </div>

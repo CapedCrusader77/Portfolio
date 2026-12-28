@@ -4,12 +4,20 @@ import { attach, robotParts, segPose, type Pose } from "../src/components/mech/r
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "../src/components/car/car";
 import { BOTTLE, INK, MARIGOLD, MINT, NOIR, TOMATO, WHITE, plastic } from "../src/components/work/finish";
 import { models, type Model } from "../src/components/work/models";
+import { optic } from "../src/components/mech/optic";
 import { parts } from "../src/components/work/parts";
 import type { Shot } from "./render";
 
 const PI = Math.PI;
 /** a live model, stopped at the moment the still is taken */
 const still = (make: (g: THREE.Group) => Model, p: number) => (g: THREE.Group) => make(g).set(p, 0, 0);
+/** the live robot's eyes, switched on */
+const lit = () => {
+  const m = optic();
+  m.u.power.value = 1;
+  m.u.time.value = 4;
+  return m;
+};
 /* ---------------- the robot's finishes ---------------- */
 const skin = (body: number, second = WHITE): Parameters<typeof robotParts>[0] => ({
   armour: plastic(body),
@@ -20,7 +28,7 @@ const skin = (body: number, second = WHITE): Parameters<typeof robotParts>[0] =>
   rubber: new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.75 }),
   black: new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 0.7 }),
   glow: new THREE.MeshBasicMaterial({ color: 0xfff1dc }),
-  eye: new THREE.MeshBasicMaterial(),
+  eye: lit(),
   core: new THREE.MeshBasicMaterial({ color: 0xfff1dc }),
 });
 /* ---------------- the machine itself ---------------- */

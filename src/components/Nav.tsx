@@ -4,6 +4,9 @@ import { links } from "../data/site";
 /** the lettering on the LED wall */
 const WALL_INK = "#efeeea";
 
+/** the opening scene is pale behind the finished robot and at the far end of the lens, and dark everywhere else */
+const light = (screens: number) => (screens > 4.28 && screens < 5) || screens > 6.3;
+
 export default function Nav() {
   const [open, setOpen] = useState(false);
   const [hide, setHide] = useState(false);
@@ -17,7 +20,7 @@ export default function Nav() {
       if (!on) return;
       const b = on.getBoundingClientRect();
       const done = -b.top / Math.max(1, b.height - window.innerHeight);
-      setInk(on.classList.contains("machine") ? (done > 0.93 ? "#070707" : WALL_INK) : getComputedStyle(on).color);
+      setInk(on.classList.contains("machine") ? (light(done * 6.7) ? "#070707" : WALL_INK) : getComputedStyle(on).color);
     };
     const ask = () => (raf ||= requestAnimationFrame(look));
     ask();

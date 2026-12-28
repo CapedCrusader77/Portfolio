@@ -60,17 +60,16 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THRE
 }
 
 /**
- * Damp concrete. The reflection is real (the scene drawn again from below) but the floor treats it like a
- * floor: sharp in the puddles, smeared where it's only damp, gone where it's dry. The headlights and the
- * overhead light actually land on it.
+ * The stage: polished black stone with a turntable let into it. The reflection is real (the scene drawn again from
+ * below), sharpest where things touch the floor. The machined ring and its marks turn with the car.
  */
-export function wetFloor(noise: THREE.Texture) {
+export function stageFloor(noise: THREE.Texture) {
   const floor = new Reflector(new THREE.CircleGeometry(40, 72), {
     textureWidth: 1024,
     textureHeight: 1024,
     clipBias: 0.003,
     shader: {
-      name: "WetFloor",
+      name: "StageFloor",
       uniforms: {
         color: { value: null },
         tDiffuse: { value: null },
@@ -78,6 +77,7 @@ export function wetFloor(noise: THREE.Texture) {
         noise: { value: null },
         yaw: { value: 0 },
         beam: { value: 1 },
+        flood: { value: 0 },
         pool: { value: new THREE.Color(1, 0.94, 0.88) },
         back: { value: new THREE.Color(0x070707) },
       },
@@ -95,6 +95,7 @@ export function wetFloor(noise: THREE.Texture) {
         uniform sampler2D noise;
         uniform float yaw;
         uniform float beam;
+        uniform float flood;
         uniform vec3 pool;
         uniform vec3 back;
         varying vec4 vUv;
@@ -102,37 +103,46 @@ export function wetFloor(noise: THREE.Texture) {
         void main() {
           vec2 p = vW.xz;
           float r = length(p);
-          vec4 n1 = texture2D(noise, p * 0.085 + 0.13);
           vec4 n2 = texture2D(noise, p * 0.31);
           vec4 n3 = texture2D(noise, p * 1.35);
-          // puddles sit in the low spots
-          float wet = smoothstep(0.47, 0.62, n1.g * 0.72 + n2.g * 0.28);
           vec3 eye = normalize(cameraPosition - vW);
-          float fres = 0.05 + 0.95 * pow(1.0 - clamp(eye.y, 0.0, 1.0), 4.2);
+          float fres = 0.07 + 0.93 * pow(1.0 - clamp(eye.y, 0.0, 1.0), 4.0);
 
           vec2 uv = vUv.xy / vUv.w;
-          vec2 rough = (vec2(n3.r, n2.r) - 0.5) * mix(0.03, 0.0035, wet);
-          float spread = mix(0.02, 0.0016, wet);
+          // honed, not mirror: a very fine ripple, and a soft smear toward the viewer
+          vec2 rough = (vec2(n3.r, n2.r) - 0.5) * 0.0022;
+          float spread = 0.0028;
           vec3 refl = vec3(0.0);
           float tot = 0.0;
-          // rough floors smear reflections mostly toward the viewer, hence the tall kernel
           for (int i = -3; i <= 3; i++) {
             float w = 1.0 - abs(float(i)) * 0.22;
-            float o = float(i) + (n3.g - 0.5) * 0.9;
-            refl += texture2D(tDiffuse, uv + rough + vec2(o * spread * 0.22, o * spread)).rgb * w;
+            refl += texture2D(tDiffuse, uv + rough + vec2(float(i) * spread * 0.25, float(i) * spread)).rgb * w;
             tot += w;
           }
           refl = min(refl / tot, vec3(1.6));
 
-          float grain = 0.55 + n3.r * 0.55 + (n2.r - 0.5) * 0.5;
-          vec3 concrete = vec3(0.030, 0.028, 0.026) * grain * mix(1.0, 0.42, wet);
-          // expansion joints, cast into the slab
-          vec2 j = abs(fract(p / 5.2 + vec2(0.5, 0.31)) - 0.5) * 5.2;
-          float joint = smoothstep(0.012, 0.03, min(j.x, j.y));
-          concrete *= mix(0.35, 1.0, joint);
-
+          // black stone with the faintest cloud in it
+          vec3 concrete = vec3(0.0125, 0.0122, 0.0118) * (0.8 + n2.r * 0.4);
           float s = sin(yaw), c = cos(yaw);
           vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+          // the turntable: a hairline gap, a machined ring with a mark every five degrees, one inlaid line of light
+          float px = max(fwidth(r), 0.0015);
+          float ang = atan(q.y, q.x);
+          float deck = 1.0 - smoothstep(3.06 - px, 3.06 + px, r);
+          concrete *= mix(1.0, 1.35 + 0.35 * sin(r * 260.0) * (1.0 - smoothstep(0.002, 0.012, px)), deck);
+          float gap = smoothstep(3.055, 3.065, r) - smoothstep(3.085, 3.095, r);
+          float ring = smoothstep(3.095 - px, 3.095 + px, r) - smoothstep(3.36 - px, 3.36 + px, r);
+          float f5 = abs(fract(ang / 0.0872665) - 0.5) * 0.0872665 * r;
+          float f30 = abs(fract(ang / 0.5235988) - 0.5) * 0.5235988 * r;
+          float aw = max(fwidth(p.x) + fwidth(p.y), 0.002) * 0.6;
+          float marks = (1.0 - smoothstep(0.006, 0.006 + aw, 0.0436332 * r - f5)) * step(3.2, r) * step(r, 3.31);
+          marks = max(marks, (1.0 - smoothstep(0.013, 0.013 + aw, 0.2617994 * r - f30)) * step(3.13, r) * step(r, 3.33));
+          float line = smoothstep(3.42 - px, 3.42 + px, r) - smoothstep(3.438 - px, 3.438 + px, r);
+          vec3 metal = vec3(0.075, 0.073, 0.07) * (0.7 + 0.5 * pow(abs(cos(ang * 1.0 + 0.7)), 6.0));
+          concrete = mix(concrete, metal, ring * 0.8);
+          concrete = mix(concrete, vec3(0.32, 0.31, 0.29), marks * ring);
+          concrete *= 1.0 - gap * 0.9;
+
           float ahead = max(q.y - 2.1, 0.0);
           float width = 0.26 + ahead * 0.3;
           float b = exp(-pow((q.x - 0.62 - ahead * 0.05) / width, 2.0)) + exp(-pow((q.x + 0.62 + ahead * 0.05) / width, 2.0));
@@ -140,7 +150,10 @@ export function wetFloor(noise: THREE.Texture) {
           float red = exp(-pow(q.x / 0.95, 2.0)) * smoothstep(2.0, 2.6, -q.y) * exp(-max(-q.y - 2.3, 0.0) * 1.9) * beam;
 
           vec3 lit = pool * (0.35 + 2.6 * exp(-r * r / 15.0)) + vec3(1.0, 0.95, 0.88) * b * 16.0 + vec3(1.0, 0.07, 0.03) * red * 3.2;
-          vec3 col = concrete * lit + refl * fres * mix(0.34, 0.95, wet) * mix(0.6, 1.0, joint);
+          vec3 col = concrete * lit + refl * fres * mix(0.72, 0.5, ring) * (1.0 - gap * 0.8);
+          // when the wall comes up white the stone goes pale with it, and stays clean
+          col = mix(col, vec3(0.40, 0.395, 0.38) * (0.97 + n2.r * 0.06) * (1.0 - ring * 0.12 - marks * ring * 0.6 - gap * 0.75) * 0.62 + refl * 0.42, flood);
+          col += vec3(1.0, 0.52, 0.12) * line * mix(1.1, 0.35, flood);
           col = mix(col, back, smoothstep(7.0, 21.0, r));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
