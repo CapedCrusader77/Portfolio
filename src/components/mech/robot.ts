@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Asm, block, collar, gear, hose, loft, oct, plate, profile, rng, rod, turned, wrap, type P2, type P3 } from "./kit";
+import { PUPIL } from "./optic";
 
 /* ================================================================== *
  *  The robot, limb by limb. An original design.
@@ -739,7 +740,12 @@ export function robotParts(M: MechMats) {
     );
     // eye band: dark recess, slit optics angled inward
     a.add(loft([{ y: 0.0, ring: oct(0.44, 0.2, 0.08, 0, 0.18) }, { y: 0.13, ring: oct(0.44, 0.2, 0.08, 0, 0.18) }]), M.black);
-    a.pair(plate([[-0.075, 0.012], [0.07, 0.034], [0.08, 0.006], [0.03, -0.026], [-0.06, -0.022]], 0.03, 0.006), M.eye, [0.112, 0.052, 0.286], [0, 0.42, 0]);
+    a.pair(plate([[-0.075, 0.012], [0.07, 0.034], [0.08, 0.006], [0.03, -0.026], [-0.06, -0.022]], 0.03, 0.006), M.eye, [0.1105, 0.052, 0.2826], [0, 0.42, 0]);
+    // the iris itself, on a full disc inside its mount
+    a.pair(rod(0.0272, 0.004, 64, 0.0004).rotateX(Math.PI / 2).translate(0, 0, -0.002), M.eye, PUPIL.toArray(), [0, 0.42, 0]);
+    // a machined lens mount round each iris: a knurled outer ring and a polished lip
+    a.pair(collar(0.0335, 0.0285, 0.016, 96, 0.0022).rotateX(Math.PI / 2), M.dark, [0.1205, 0.0555, 0.3015], [0, 0.42, 0]);
+    a.pair(collar(0.0292, 0.0262, 0.02, 96, 0.0014).rotateX(Math.PI / 2), M.steel, [0.1205, 0.0555, 0.3015], [0, 0.42, 0]);
     // face: brow bridge, cheek plates, chin
     a.add(
       loft(
