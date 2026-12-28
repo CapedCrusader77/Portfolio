@@ -9,6 +9,7 @@ import { studioEnvironment, wetFloor } from "./car/studio";
 import { ledWall, WALL, WALL_H, WALL_INK } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
 import Poster from "./Poster";
+import { makeRig, onto, piston, ride, type BoneName, type Stop } from "./mech/rig";
 import { attach, robotParts, segPose, type Pose } from "./mech/robot";
 
 /* ================================================================== *
@@ -39,7 +40,7 @@ type KeyDef = { t: number; p: V3 | THREE.Vector3; e?: V3 | THREE.Quaternion; s?:
 type Key = { t: number; p: THREE.Vector3; q: THREE.Quaternion; s: number; back?: boolean };
 /** which rigid group a part rides with while the robot kneels: upper body, thigh, shin, or a planted foot */
 type Tag = "U" | "T" | "S" | "F";
-type Part = { o: THREE.Object3D; keys: Key[]; tag?: Tag; w0: number; w1: number };
+type Part = { o: THREE.Object3D; keys: Key[]; tag?: Tag; w0: number; w1: number; move?: (p: number) => void };
 
 const mk = (k: KeyDef): Key => ({
   t: k.t,
@@ -50,6 +51,7 @@ const mk = (k: KeyDef): Key => ({
 });
 
 function evalPart(part: Part, prog: number) {
+  if (part.move) return part.move(prog);
   const ks = part.keys;
   let a = ks[0];
   let b = ks[0];
@@ -78,13 +80,13 @@ const PI = Math.PI;
 type Lock = { p: number; x: number; y: number; z: number; mirror: boolean; kick: number; power?: boolean; tag?: Tag };
 const LOCKS: Lock[] = [
   { p: 0.11, x: 1.05, y: 0.85, z: 0.35, mirror: true, kick: 0.25 }, // doors swing up
-  { p: 0.28, x: 1.3, y: 0.6, z: 1.35, mirror: true, kick: 0.3 }, // front wheels release
-  { p: 0.3, x: 1.3, y: 0.6, z: -1.35, mirror: true, kick: 0.3 }, // rear wheels release
-  { p: 0.48, x: 0, y: 3.0, z: 0.4, mirror: false, kick: 0.45, tag: "U" }, // chassis splits
-  { p: 0.62, x: 0.6, y: 4.9, z: 0.8, mirror: true, kick: 0.5, tag: "U" }, // chest halves seat
-  { p: 0.66, x: 1.6, y: 5.1, z: 0.1, mirror: true, kick: 0.4, tag: "U" }, // shoulders
-  { p: 0.7, x: 0.66, y: 1.6, z: 0.3, mirror: true, kick: 0.4, tag: "S" }, // knees
-  { p: 0.76, x: 0.8, y: 0.15, z: 0.5, mirror: true, kick: 0.5, tag: "F" }, // feet plant, toes slam down
+  { p: 0.19, x: 1.1, y: 0.6, z: 1.35, mirror: true, kick: 0.3 }, // front wheels release
+  { p: 0.2, x: 1.1, y: 0.6, z: -1.35, mirror: true, kick: 0.3 }, // rear wheels release
+  { p: 0.52, x: 0, y: 2.6, z: 0.4, mirror: false, kick: 0.45, tag: "U" }, // chassis splits
+  { p: 0.6, x: 0.6, y: 4.9, z: 0.8, mirror: true, kick: 0.5, tag: "U" }, // chest halves seat
+  { p: 0.61, x: 1.6, y: 5.1, z: 0.1, mirror: true, kick: 0.4, tag: "U" }, // shoulders
+  { p: 0.63, x: 0.66, y: 1.6, z: 0.3, mirror: true, kick: 0.4, tag: "S" }, // knees
+  { p: 0.67, x: 0.8, y: 0.15, z: 0.5, mirror: true, kick: 0.5, tag: "F" }, // feet plant, toes slam down
   { p: 0.92, x: 0.66, y: 1.6, z: 0.35, mirror: true, kick: 0.55, tag: "S" }, // knees straighten and lock
   { p: 0.92, x: 0.8, y: 0.08, z: 0.4, mirror: true, kick: 0, tag: "F" }, // weight comes onto the feet
   { p: 0.94, x: 0, y: 5.7, z: 0.1, mirror: false, kick: 0.6, power: true, tag: "U" }, // head online
@@ -96,8 +98,9 @@ type Cam = { p: number; a: number; r: number; h: number; ly: number };
 const CAMS: Cam[] = [
   { p: 0, a: 0.74, r: 7.5, h: 0.98, ly: 0.56 },
   { p: 0.12, a: 1.4, r: 8.4, h: 1.6, ly: 0.75 },
-  { p: 0.3, a: 0.35, r: 10.4, h: 2.1, ly: 1.9 },
-  { p: 0.5, a: -0.6, r: 12.4, h: 3.2, ly: 3.0 },
+  { p: 0.3, a: 1.12, r: 8.8, h: 1.7, ly: 1.15 },
+  { p: 0.42, a: 0.92, r: 11.4, h: 1.9, ly: 2.35 },
+  { p: 0.56, a: 0.25, r: 12, h: 2.6, ly: 2.8 },
   { p: 0.72, a: -0.2, r: 12.6, h: 3.6, ly: 3.0 },
   { p: 0.84, a: 0.34, r: 12.6, h: 2.5, ly: 2.9 },
   { p: 0.93, a: 0.1, r: 13.4, h: 1.6, ly: 3.2 },
@@ -119,8 +122,8 @@ function camAt(p: number) {
 const WORDS: [number, string, number, number][] = [
   [0, "GOKUL A", 11.4, 2.25],
   [0.05, "DOORS", 13, 3.2],
-  [0.185, "WHEELS", 16, 4.2],
-  [0.4, "SPLIT", 17, 5],
+  [0.185, "WHEELS", 13, 3.6],
+  [0.33, "RISE", 14, 4.4],
   [0.575, "LIMBS", 17.5, 5],
   [0.79, "STAND", 18.5, 4.9],
 ];
@@ -416,129 +419,142 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     const POSE = { [1]: poseFor(1), [-1]: poseFor(-1) } as Record<number, ReturnType<typeof poseFor>>;
     /** turn about x first, then y, then z, all in the machine's own axes */
     const turn = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, "ZYX"));
-    /** where half a panel sits while the whole panel is still being lifted as one piece, plus a sideways gap */
-    const carried = (c: THREE.Vector3, whole: V3, p: V3, e: V3, gap: number) =>
-      c.clone().sub(new THREE.Vector3(...whole)).applyEuler(new THREE.Euler(...e)).add(new THREE.Vector3(...p)).add(new THREE.Vector3(gap, 0, 0));
+
+    /* ===== the skeleton everything hangs on ===== */
+    const rig = makeRig(POSE);
+    const START = Object.fromEntries(Object.entries(rig.bones).map(([k, b]) => [k, { ...b, p: b.p.clone(), q: b.q.clone() }])) as typeof rig.bones;
+    rig.update(1);
+    const END = Object.fromEntries(Object.entries(rig.bones).map(([k, b]) => [k, { ...b, p: b.p.clone(), q: b.q.clone() }])) as typeof rig.bones;
+    rig.update(0);
+    // every part kneels and stands on the same beat, so the joints stay closed through that too
+    const KNEEL: [number, number] = [0.46, 0.74];
+    const Q = (e: V3 | THREE.Quaternion = [0, 0, 0]) => (e instanceof THREE.Quaternion ? e : new THREE.Quaternion().setFromEuler(new THREE.Euler(...e)));
+    const vec = (v: V3 | THREE.Vector3) => (v instanceof THREE.Vector3 ? v : new THREE.Vector3(...v));
+    type At = { t: number; p: V3 | THREE.Vector3; e?: V3 | THREE.Quaternion; s?: number; bulge?: V3 };
+
+    type Strut = { it: ReturnType<typeof piston>; bone: BoneName; on: THREE.Vector3; panel: THREE.Object3D; at: THREE.Vector3; t0: number; t1: number };
+    const struts: Strut[] = [];
+    const limbs = {} as Record<BoneName, THREE.Object3D>;
+    /**
+     * A body panel carried by a bone. Its first stops are places on the car, `mid` is a place on the bone itself, and
+     * `end` is where it belongs on the robot. Pistons join it to the bone until it locks.
+     */
+    const carry = (o: THREE.Object3D, bone: BoneName, tag: Tag, car: At[], end: At, mid: At[] = [], arms: [V3, V3][] = []) => {
+      const stops: Stop[] = car.map((c) => ({ t: c.t, s: 1, ...onto(START[bone], vec(c.p), Q(c.e)), bulge: c.bulge && vec(c.bulge) }));
+      mid.forEach((m) => stops.push({ t: m.t, p: vec(m.p), q: Q(m.e), s: m.s ?? 1 }));
+      const last = onto(END[bone], vec(end.p), Q(end.e));
+      stops.push({ t: end.t, s: end.s ?? 1, ...last, bulge: end.bulge && vec(end.bulge), back: true });
+      const part = reg(o, [{ t: 0, p: car[0].p, e: car[0].e }, { t: end.t, p: end.p, e: end.e, s: end.s }], tag);
+      part.move = (p) => ride(o, rig.bones[bone], stops, p);
+      [part.w0, part.w1] = KNEEL;
+      for (const [from, to] of arms) {
+        const it = piston(mech.dark, mech.steel, 0.055);
+        machine.add(it.g);
+        struts.push({ it, bone, on: vec(from), panel: o, at: vec(to), t0: 0.09, t1: end.t });
+      }
+      return part;
+    };
 
     /* ===== the car: panels cut from one continuous skin (built in ./car) ===== */
     const car = buildCar(carMats);
     const spinners: THREE.Group[] = [];
     const mirrors: THREE.Object3D[] = []; // retract as the doors open
+    const plus = (c: THREE.Vector3, x: number, y: number, z: number) => c.clone().add(new THREE.Vector3(x, y, z));
 
-    reg(car.cabin, [
-      { t: 0, p: CENTRE.cabin },
-      { t: 0.2, p: [0, 1.3, -0.33], e: [0.15, 0, 0] },
-      { t: 0.66, p: [0, 4.62, -1.02], e: [-PI / 2, 0, 0], s: 0.86, back: true },
-    ], "U");
+    // the cabin rides up the spine and ends as the back pack
+    carry(car.cabin, "torso", "U",
+      [{ t: 0.08, p: CENTRE.cabin }, { t: 0.2, p: plus(CENTRE.cabin, 0, 0.26, -0.1), e: [0.06, 0, 0] }],
+      { t: 0.58, p: [0, 4.62, -1.02], e: [-PI / 2, 0, 0], s: 0.86, bulge: [0, 0, -0.35] }, [],
+      [[[0.34, 0.1, -0.2], [0.42, -0.1, 0.3]], [[-0.34, 0.1, -0.2], [-0.42, -0.1, 0.3]], [[0.2, -0.5, -0.15], [0.3, -0.1, -0.5]], [[-0.2, -0.5, -0.15], [-0.3, -0.1, -0.5]]]);
     for (const sx of [-1, 1] as const) {
       const P = POSE[sx];
-      // each front corner, headlight and all, becomes a shoulder
+      // each front corner, headlight and all, swings out on the collarbone and becomes a shoulder
       const cn = CENTRE.nose(sx);
-      reg(car.nose(sx), [
-        { t: 0, p: cn },
-        { t: 0.24, p: carried(cn, [0, 0.6, 2.0], [0, 1.4, 2.6], [-0.25, 0, 0], 0.12 * sx), e: [-0.25, 0, 0] },
-        { t: 0.6, p: [1.84 * sx, 5.44, 0.04], e: turn(0.14, 0.16 * sx, -0.4 * sx), back: true },
-      ], "U");
-      // bonnet halves open like a book and close again as a V-shaped chest
+      carry(car.nose(sx), "torso", "U",
+        [{ t: 0.08, p: cn }, { t: 0.2, p: plus(cn, 0.16 * sx, 0.06, 0.24) }],
+        { t: 0.6, p: [1.84 * sx, 5.44, 0.04], e: turn(0.14, 0.16 * sx, -0.4 * sx), bulge: [0.35 * sx, 0.25, -0.2] }, [],
+        [[[0.5 * sx, 0.42, 0], [0, 0, -0.1]], [[0.45 * sx, 0.2, -0.15], [0.2 * sx, 0.05, -0.3]]]);
+      // bonnet halves open like a book, pass round the ribs on their hinges and close as the chest
       const ch = CENTRE.hood(sx);
-      reg(car.hood(sx), [
-        { t: 0, p: ch },
-        { t: 0.22, p: carried(ch, [0, 0.6, 1.33], [0, 1.5, 1.75], [-0.3, 0, 0], 0.08 * sx), e: [-0.3, 0, 0] },
-        { t: 0.62, p: [0.6 * sx, 4.98, 0.5], e: turn(PI / 2 - 0.3, 0.27 * sx, 0), s: 0.94, back: true },
-      ], "U");
-      // each rear quarter wraps a calf, wheel still in its arch
+      const side = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (-PI / 2) * sx).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -PI / 2));
+      carry(car.hood(sx), "torso", "U",
+        [{ t: 0.08, p: ch }, { t: 0.2, p: plus(ch, 0.12 * sx, 0.3, 0), e: [0, 0, -0.3 * sx] }],
+        { t: 0.6, p: [0.6 * sx, 4.98, 0.5], e: turn(PI / 2 - 0.3, 0.27 * sx, 0), s: 0.94 },
+        [{ t: 0.4, p: [1.25 * sx, 0.15, 0.1], e: side }],
+        [[[0.42 * sx, 0.3, 0.1], [0, -0.05, 0.3]], [[0.42 * sx, -0.1, 0.1], [0, -0.05, -0.3]]]);
+      // each rear quarter wraps the calf that was lying under it, wheel still in its arch
       const cr = CENTRE.rear(sx);
       const calf = attach(P.shin, [0.15 * sx, -0.56, -0.38], [-PI / 2, 0, 0]);
-      reg(car.rear(sx), [
-        { t: 0, p: cr },
-        { t: 0.28, p: carried(cr, [0, 0.6, -1.56], [0, 1.5, -2.3], [0.25, 0, 0], 0.35 * sx), e: [0.25, 0, 0] },
-        { t: 0.68, p: calf.p, e: calf.q, s: CALF, back: true },
-      ], "S");
-      // scissor doors become forearm shields
+      carry(car.rear(sx), "shin" + sx as BoneName, "S",
+        [{ t: 0.08, p: cr }, { t: 0.2, p: plus(cr, 0.2 * sx, 0.1, -0.12) }],
+        { t: 0.62, p: calf.p, e: calf.q, s: CALF, bulge: [0.12 * sx, 0, -0.16] }, [],
+        [[[0.1 * sx, -0.3, -0.12], [0, 0, 0.35]], [[0.1 * sx, -0.85, -0.12], [0, 0, -0.35]]]);
+      // scissor doors ride the forearms that were folded along the sills, and become shields
       const cd = CENTRE.door(sx);
       const leaf = car.door(sx);
       const mirror = car.mirror(sx);
       leaf.add(mirror);
       mirrors.push(mirror);
       const shield = attach(P.fore, [0.5 * sx, -0.44, -0.02], [PI / 2, 0, 0]);
-      reg(leaf, [
-        { t: 0, p: cd },
-        { t: 0.1, p: cd.clone().add(new THREE.Vector3(0.18 * sx, 0.49, 0.22)), e: [0.85, 0, 0] },
-        { t: 0.3, p: cd.clone().add(new THREE.Vector3(0.18 * sx, 0.49, 0.22)), e: [0.85, 0, 0] },
-        { t: 0.67, p: shield.p, e: shield.q, s: 0.9, back: true },
-      ], "U");
+      const open = plus(cd, 0.18 * sx, 0.49, 0.22);
+      carry(leaf, "fore" + sx as BoneName, "U",
+        [{ t: 0.03, p: cd }, { t: 0.12, p: open, e: [0.85, 0, 0] }, { t: 0.22, p: open, e: [0.85, 0, 0] }],
+        { t: 0.66, p: shield.p, e: shield.q, s: 0.9, bulge: [0.45 * sx, 0, 0] }, [],
+        [[[0.12 * sx, -0.2, 0], [-0.1 * sx, 0, 0.25]], [[0.12 * sx, -0.7, 0], [-0.1 * sx, 0, -0.3]]]);
       // sill blades: one rises behind the shoulder, the other edges the forearm
       [0.48, -0.47].forEach((z, i) => {
         const at: V3 = [0.93 * sx, 0.142, z];
         const blade = attach(P.fore, [0.12 * sx, -0.5, -0.43], [PI / 2, 0, 0]);
-        reg(car.sill(i === 1), [
-          { t: 0, p: at },
-          { t: 0.14, p: add3(at, [0.22 * sx, 0.1, 0]) },
-          i === 0 ? { t: 0.7, p: [0.78 * sx, 5.62, -1.12], e: turn(PI / 2 + 0.3, 0, -0.26 * sx), back: true } : { t: 0.68, p: blade.p, e: blade.q, back: true },
-        ], "U");
+        carry(car.sill(i === 1), i === 0 ? "torso" : ("fore" + sx as BoneName), "U",
+          [{ t: 0.08, p: at }, { t: 0.18, p: add3(at, [0.2 * sx, 0.08, 0]) }],
+          i === 0 ? { t: 0.64, p: [0.78 * sx, 5.62, -1.12], e: turn(PI / 2 + 0.3, 0, -0.26 * sx), bulge: [0.4 * sx, 0, -0.3] } : { t: 0.62, p: blade.p, e: blade.q, bulge: [0.2 * sx, 0, -0.2] }, [],
+          [i === 0 ? [[0.4 * sx, 0, -0.3], [0, 0, 0]] : [[0, -0.5, -0.1], [0, 0, 0]]]);
       });
-      // wheels: front pair to the flanks of the back pack, rear pair stay in their arches on the calves
+      // wheels: the front pair fold back beside the pack on their own axles, the rear pair stay on the calves
       const out: V3 = [0, sx < 0 ? PI : 0, 0];
       const f = buildWheel(carMats, FRONT.r, 0.255, 0.262);
       spinners.push(f.spin);
-      reg(f.group, [
-        { t: 0, p: [0.845 * sx, FRONT.r, FRONT.z], e: out },
-        { t: 0.16, p: [1.3 * sx, 0.6, FRONT.z], e: out },
-        { t: 0.68, p: [1.14 * sx, 4.62, -0.98], e: out, s: 0.98, back: true },
-      ], "U");
+      carry(f.group, "torso", "U",
+        [{ t: 0.1, p: [0.845 * sx, FRONT.r, FRONT.z], e: out }, { t: 0.2, p: [1.12 * sx, FRONT.r + 0.03, FRONT.z], e: out }],
+        { t: 0.62, p: [1.14 * sx, 4.62, -0.98], e: out, s: 0.98, bulge: [0.32 * sx, 0, -0.1] }, [],
+        [[[0.4 * sx, -0.1, -0.2], [0, 0, 0]], [[0.4 * sx, 0.25, -0.2], [0, 0.08, 0.08]]]);
       const r = buildWheel(carMats, REAR.r, 0.325, 0.275);
       spinners.push(r.spin);
       const wx0 = 0.845;
       const arch = attach(P.shin, [(0.15 + (wx0 - 0.5) * CALF) * sx, -0.56 + (REAR.z - cr.z) * CALF, -0.38 - (REAR.r - cr.y) * CALF]);
-      reg(r.group, [
-        { t: 0, p: [wx0 * sx, REAR.r, REAR.z], e: out },
-        { t: 0.16, p: [1.3 * sx, 0.6, REAR.z], e: out },
-        { t: 0.68, p: arch.p, e: arch.q.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...out))), s: CALF, back: true },
-      ], "S");
+      carry(r.group, "shin" + sx as BoneName, "S",
+        [{ t: 0.08, p: [wx0 * sx, REAR.r, REAR.z], e: out }, { t: 0.2, p: [(wx0 + 0.2) * sx, REAR.r + 0.02, REAR.z - 0.12], e: out }],
+        { t: 0.62, p: arch.p, e: arch.q.clone().multiply(Q(out)), s: CALF, bulge: [0.12 * sx, 0, -0.16] }, [],
+        [[[0.05 * sx, -0.6, -0.1], [0, 0, 0]]]);
     }
 
-    /* ===== the robot: armoured limbs that unfold out of the hull (built in ./mech) ===== */
+    /* ===== the robot: armoured limbs, jointed from the start (built in ./mech) ===== */
     const extraDispose: { dispose: () => void }[] = [wx, meshTex, ...Object.values(mech), ...Object.values(carMats)];
     const flaps: Flap[] = [];
     const bot = robotParts(mech);
-
-    // each limb starts tiny inside the hull, lying flat, then swings out to the side on a tumbling arc,
-    // hovers just off its socket and slams home. Its armour stands open on the way and shuts in a stagger.
-    const limb = (a: Asm, car: V3, carE: V3, end: Pose, mt: number, tag: Tag, t0 = 0.3) => {
-      const m: V3 = [end.p.x, end.p.y, end.p.z];
-      const sgn = Math.sign(m[0]);
-      const k = 0.55;
-      const mid: V3 = [mix(car[0], m[0], k) + sgn * 1.15, mix(car[1], m[1], k) + 0.5, mix(car[2], m[2], k) + 0.85];
-      const midE: V3 = sgn ? [carE[0] * 0.4 + 0.35, sgn * 1.9, -sgn * 0.5] : [0.3, 1.6, 0];
-      const pre = add3(m, sgn ? [sgn * 0.32, 0.22, 0.34] : [0, 0.3, 0.38]);
-      const part = reg(
-        a.group,
-        [
-          { t: 0, p: car, e: carE, s: 0.24 },
-          { t: t0, p: car, e: carE, s: 0.24 },
-          { t: mix(t0, mt, 0.5), p: mid, e: midE, s: 0.78 },
-          { t: mt - 0.035, p: pre, e: end.q, s: 1 },
-          { t: mt, p: m, e: end.q, s: 1, back: true },
-        ],
-        tag,
-        t0
-      );
-      for (const f of a.flaps) flaps.push({ ...f, a0: t0, a1: t0 + 0.05, c0: mt - 0.06 + f.c0, c1: mt + 0.012 + f.c1 });
-      return part;
+    // a limb is simply hung on its bone. Its armour stands open while it moves and shuts in a stagger at `mt`
+    const limb = (a: Asm, bone: BoneName, mt: number, tag: Tag) => {
+      const e = END[bone];
+      const part = reg(a.group, [{ t: 0, p: START[bone].p, e: START[bone].q }, { t: mt, p: e.p, e: e.q }], tag);
+      limbs[bone] = a.group;
+      part.move = () => {
+        const b = rig.bones[bone];
+        a.group.position.copy(b.p);
+        a.group.quaternion.copy(b.q);
+        a.group.scale.set(b.w, b.l, b.w);
+      };
+      [part.w0, part.w1] = KNEEL;
+      for (const f of a.flaps) flaps.push({ ...f, a0: 0.24, a1: 0.34, c0: mt - 0.06 + f.c0, c1: mt + 0.012 + f.c1 });
     };
-    const FLAT: V3 = [PI / 2, 0, 0];
-    const NONE: V3 = [0, 0, 0];
-    const still = (x: number, y: number, z: number): Pose => ({ p: new THREE.Vector3(x, y, z), q: new THREE.Quaternion() });
-    limb(bot.torso(), [0, 0.42, -1.3], NONE, still(0, 4.55, -0.02), 0.58, "U");
-    limb(bot.pelvis(), [0, 0.42, -1.85], NONE, still(0, 2.95, 0), 0.58, "U");
-    for (const sx of [-1, 1]) {
-      const P = POSE[sx];
-      limb(bot.thigh(sx), [0.42 * sx, 0.42, -1.45], FLAT, P.thigh, 0.62, "T");
-      limb(bot.shin(sx), [0.42 * sx, 0.42, -1.85], FLAT, P.shin, 0.66, "S");
-      limb(bot.foot(sx), [0.3 * sx, 0.36, 1.75], NONE, P.foot, 0.7, "F");
-      limb(bot.upperArm(sx), [0.3 * sx, 0.42, 1.5], FLAT, P.upper, 0.62, "U");
-      limb(bot.forearm(sx), [0.3 * sx, 0.42, 1.25], FLAT, P.fore, 0.66, "U");
-      limb(bot.hand(sx), [0.3 * sx, 0.38, 1.9], NONE, P.hand, 0.7, "U");
+    limb(bot.torso(), "torso", 0.6, "U");
+    limb(bot.pelvis(), "pelvis", 0.58, "U");
+    for (const sx of [-1, 1] as const) {
+      limb(bot.thigh(sx), `thigh${sx}`, 0.62, "T");
+      limb(bot.shin(sx), `shin${sx}`, 0.66, "S");
+      limb(bot.foot(sx), `foot${sx}`, 0.7, "F");
+      limb(bot.upperArm(sx), `upper${sx}`, 0.62, "U");
+      limb(bot.forearm(sx), `fore${sx}`, 0.66, "U");
+      limb(bot.hand(sx), `hand${sx}`, 0.7, "U");
     }
 
     /* ===== head — nested in the body, rises last ===== */
@@ -548,14 +564,16 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     const eyeLight = new THREE.PointLight(0xffd27a, 0, 7, 2);
     eyeLight.position.set(0, 0.05, 0.9);
     head.add(eyeLight);
-    const headPart = reg(head, [
-      { t: 0, p: [0, 0.5, -1.3], s: 0.01 },
-      { t: 0.58, p: [0, 4.6, -0.1], s: 0.01 },
-      // folded away inside the rib cage until the shoulders are on, then up through the collar
-      { t: 0.74, p: [0, 4.7, -0.1], s: 0.3 },
-      { t: 0.84, p: [0, 5.5, -0.04], s: 0.86 },
-      { t: 0.94, p: [0, 6.17, 0.03], s: 1, back: true },
-    ], "U");
+    const headPart = reg(head, [{ t: 0, p: [0, 4.6, -0.1] }, { t: 0.94, p: [0, 6.17, 0.03] }], "U");
+    [headPart.w0, headPart.w1] = KNEEL;
+    // folded away inside the rib cage until the shoulders are on, then up through the collar
+    headPart.move = (p) => {
+      const b = rig.bones.torso;
+      const up = stage(p, 0.74, 0.92);
+      head.position.set(0, mix(0.1, 1.62, up), mix(-0.08, 0.05, up)).applyQuaternion(b.q).add(b.p);
+      head.quaternion.copy(b.q);
+      head.scale.setScalar(mix(0.3, 1, stage(p, 0.72, 0.86)));
+    };
 
     // contact shadows, worked out once for the finished robot and stored in the metal. The robot stays folded
     // in the car until you scroll, so this runs in idle slices and never holds the page up.
@@ -818,6 +836,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     let frame = 0;
     const tmpCam = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
+    const strutA = new THREE.Vector3();
+    const strutB = new THREE.Vector3();
 
     const render = () => {
       raf = requestAnimationFrame(render);
@@ -829,9 +849,10 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       progress += (targetProgress - progress) * (reduce ? 1 : 0.07);
 
 
+      rig.update(progress);
       for (const part of parts) evalPart(part, progress);
-      const asRobot = stage(progress, 0.25, 0.7);
-      carWear.value = 0.85 * asRobot;
+      const asRobot = stage(progress, 0.14, 0.42);
+      carWear.value = 0.85 * stage(progress, 0.25, 0.7);
       const tucked = 1 - stage(progress, 0.03, 0.12);
       mirrors.forEach((m) => {
         m.visible = tucked > 0.01;
@@ -851,6 +872,14 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       // kneeling until the limbs are all seated, then it rises
       setCrouch(1 - stage(progress, 0.8, 0.92));
       if (crouchNow > 0) for (const part of parts) applyPose(part.o.position, part.o.quaternion, part.tag, stage(progress, part.w0, part.w1));
+      // pistons reach from the limbs, as they now stand, to the panels they carry
+      for (const s of struts) {
+        const size = stage(progress, s.t0, s.t0 + 0.07) * (1 - stage(progress, s.t1 - 0.035, s.t1));
+        const l = limbs[s.bone];
+        strutA.copy(s.on).multiply(l.scale).applyQuaternion(l.quaternion).add(l.position);
+        strutB.copy(s.at).applyQuaternion(s.panel.quaternion).add(s.panel.position);
+        s.it.set(strutA, strutB, size);
+      }
 
       // armour flaps and pistons: out while travelling, slammed shut (with a little overshoot) on lock
       for (const f of flaps) {
@@ -918,7 +947,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       contactMat.opacity = 1 - stage(progress, 0.04, 0.4) * 0.55;
       yaw += (yawTarget - yaw) * 0.06;
       machine.rotation.y = yaw + userYaw;
-      machine.position.y = Math.sin(stage(progress, 0.2, 0.66) * PI) * 0.12 + Math.sin(t * 1.3) * 0.02 * mechAmt;
+      machine.position.y = Math.sin(t * 1.3) * 0.02 * mechAmt;
 
       // camera: low three-quarter car shot → full-height heroic portrait
       // camera orbits the machine through seven stations, then settles into a low heroic angle
