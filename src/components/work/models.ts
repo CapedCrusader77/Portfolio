@@ -15,6 +15,8 @@ export type Model = {
   tap: (hit: THREE.Object3D | null) => number | void;
   /** a control beside the model was used */
   act?: (name: string, value: number) => void;
+  /** a key on the visitor's own keyboard went down or up */
+  key?: (code: string, down: boolean) => void;
   /** a line describing what it's doing right now */
   read?: () => string;
   /** a name that depends on the moment, for parts that don't carry a fixed one */
@@ -24,7 +26,7 @@ export type Model = {
 const PI = Math.PI;
 type Mat = THREE.Material;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ease = (p: number, a: number, b: number) => {
+export const ease = (p: number, a: number, b: number) => {
   const x = clamp((p - a) / (b - a));
   return x * x * (3 - 2 * x);
 };
@@ -72,7 +74,7 @@ const ringGear = (ro: number, ri: number, teeth: number, h: number) => {
 };
 
 /** fuses everything under `g` that never moves on its own into one mesh per material */
-const fuse = (g: THREE.Object3D) => {
+export const fuse = (g: THREE.Object3D) => {
   g.updateMatrixWorld(true);
   const inv = g.matrixWorld.clone().invert();
   const by = new Map<Mat, THREE.BufferGeometry[]>();

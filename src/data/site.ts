@@ -167,9 +167,10 @@ export const more: [string, string, string][] = [
 ];
 
 export type Tool = { name: string; items: string; text: string; used: string };
-export const stack: { title: string; image: string; paper: string; ink: string; alt: string; tools: Tool[] }[] = [
+export const stack: { title: string; id: string; image: string; paper: string; ink: string; alt: string; tools: Tool[] }[] = [
   {
     title: "AI and decisions",
+    id: "chip",
     image: "/art/chip.webp",
     paper: "#dadad6",
     ink: "#111312",
@@ -182,6 +183,7 @@ export const stack: { title: string; image: string; paper: string; ink: string; 
   },
   {
     title: "Systems and security",
+    id: "padlock",
     image: "/art/padlock.webp",
     paper: "#dadad6",
     ink: "#111312",
@@ -196,6 +198,7 @@ export const stack: { title: string; image: string; paper: string; ink: string; 
   },
   {
     title: "Autonomous robotics",
+    id: "forearm",
     image: "/art/hand.webp",
     paper: "#dadad6",
     ink: "#111312",
@@ -208,6 +211,7 @@ export const stack: { title: string; image: string; paper: string; ink: string; 
   },
   {
     title: "Interfaces and web",
+    id: "keyboard",
     image: "/art/keyboard.webp",
     paper: "#dadad6",
     ink: "#111312",

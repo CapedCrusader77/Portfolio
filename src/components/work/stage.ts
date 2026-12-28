@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { studioEnvironment } from "../car/studio";
 import { models, type Model, type Tag } from "./models";
+import { parts } from "./parts";
 
 type V3 = [number, number, number];
 type Set = {
@@ -24,6 +25,10 @@ const SETS: Record<string, Set> = {
   turncoat: { make: models.turncoat, eye: [-1.4, 3.6, 13], aim: [0, 2.25, 0.6], fov: 34, wide: 8.4, swing: [-0.35, 0.22], near: [1.08, 0.94], key: [-5, 9, 6], light: 2.4 },
   bastion: { make: models.bastion, eye: [-3.4, 2.4, 11], aim: [4.0, 2.4, -0.4], fov: 34, wide: 10.4, swing: [0.3, -0.35], near: [1, 0.92], key: [2, 6, 8], light: 1.8 },
   trustgraph: { make: models.trustgraph, eye: [7.6, 4.6, 12], aim: [0.2, 2.95, 0.3], fov: 34, wide: 8.8, swing: [-0.25, 0.4], near: [0.96, 1.12], key: [-5, 9, 6], light: 2.2 },
+  chip: { make: parts.chip, eye: [-3.4, 4.6, 7.4], aim: [0, 0.3, 1.2], fov: 32, wide: 7, swing: [-0.55, 0.35], near: [1.3, 0.86], key: [-5, 9, 6], light: 2 },
+  padlock: { make: parts.padlock, eye: [-3.2, 2.6, 11], aim: [0, 2.0, 0], fov: 32, wide: 4.9, swing: [-0.7, 0.3], near: [1.25, 0.9], key: [-5, 9, 6], light: 2 },
+  forearm: { make: parts.forearm, eye: [-3.4, 2.3, 7], aim: [0, 2.35, 0], fov: 30, wide: 2.2, swing: [-0.9, 0.7], near: [1.1, 0.72], key: [-5, 9, 6], light: 2.2 },
+  keyboard: { make: parts.keyboard, eye: [-3.5, 6.4, 9.5], aim: [1.6, 0.9, 0], fov: 32, wide: 13, swing: [0.35, -0.25], near: [1.15, 0.95], key: [-5, 9, 6], light: 2 },
 };
 
 /** what's on screen this frame: a project, how far through it, and the window it shows through (0 to 1, from the top left) */
@@ -198,6 +203,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
       const o = point(i, x, y);
       return { part: !!o, tag: nameOf(i, o) };
     },
+    key: (i: number, code: string, down: boolean) => rooms[i].model.key?.(code, down),
     act: (i: number, name: string, v: number) => rooms[i].model.act?.(name, v),
     read: (i: number) => rooms[i].model.read?.() ?? "",
     tap: (i: number, x: number, y: number) => rooms[i].model.tap(point(i, x, y)),

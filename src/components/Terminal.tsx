@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { Flex } from "./ui";
+import { Flex, canPlay, smooth, usePlayhead } from "./ui";
 import { EMAIL, GITHUB, LINKEDIN } from "../data/site";
 
 type Line = { id: number; input?: string; out?: ReactNode };
@@ -220,13 +220,38 @@ export default function Terminal() {
     }
   };
 
+  // the window swings up to meet you, then introduces itself
+  const root = useRef<HTMLElement>(null);
+  const [live] = useState(canPlay);
+  const typed = useRef(false);
+  const start = useRef(run);
+  start.current = run;
+  usePlayhead(root, live, (s) => {
+    const k = smooth(s, -0.85, -0.12);
+    const w = root.current!.querySelector<HTMLElement>(".term")!;
+    w.style.transform = k < 1 ? `perspective(1400px) translateY(${(1 - k) * 90}px) rotateX(${(1 - k) * 34}deg) scale(${0.8 + 0.2 * k})` : "";
+    if (k > 0.96 && !typed.current) {
+      typed.current = true;
+      const cmd = "about";
+      let i = 0;
+      const id = window.setInterval(() => {
+        const box = input.current;
+        if (!box || (document.activeElement === box && i === 0)) return window.clearInterval(id);
+        setValue(cmd.slice(0, ++i));
+        if (i < cmd.length) return;
+        window.clearInterval(id);
+        window.setTimeout(() => (start.current(cmd), setValue("")), 260);
+      }, 95);
+    }
+  });
+
   const prompt = (
     <>
       <b>gokul@robotics</b>:~${" "}
     </>
   );
   return (
-    <section id="terminal" className="terminal">
+    <section id="terminal" className="terminal" ref={root}>
       <Flex>Or just ask the machine</Flex>
       <div className="term" onClick={() => input.current?.focus({ preventScroll: true })}>
         <div ref={scroller} className="term__screen">

@@ -129,3 +129,60 @@ export function Flex({ children, className }: { children: string; className?: st
     </h2>
   );
 }
+
+/** whether the pinned, moving version of a section should run at all */
+export const canPlay = (() => {
+  let v: boolean | null = null;
+  return () => {
+    if (v !== null) return v;
+    try {
+      v = !window.matchMedia("(prefers-reduced-motion: reduce)").matches && !!document.createElement("canvas").getContext("webgl2");
+    } catch {
+      v = false;
+    }
+    return v;
+  };
+})();
+
+/**
+ * A playhead for a pinned section: calls back every frame it's on screen with how many screens have been scrolled
+ * through it, eased so the picture has a little weight behind the wheel.
+ */
+export function usePlayhead<T extends HTMLElement>(ref: RefObject<T | null>, on: boolean, fn: (s: number, t: number, dt: number, vh: number) => void) {
+  const live = useRef(fn);
+  live.current = fn;
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    let raf = 0;
+    let seen = false;
+    let last = 0;
+    let s = -1;
+    const frame = (ms: number) => {
+      raf = 0;
+      if (!seen) return;
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (ms - last) / 1000 || 0.016);
+      last = ms;
+      const vh = window.innerHeight;
+      const goal = clamp(-el.getBoundingClientRect().top / vh, -1, el.offsetHeight / vh - 1);
+      s = s === -1 || Math.abs(goal - s) > 3 ? goal : s + (goal - s) * (1 - Math.exp(-dt * 9));
+      live.current(s, ms / 1000, dt, vh);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      seen = e.isIntersecting;
+      last = performance.now();
+      if (seen && !raf) raf = requestAnimationFrame(frame);
+    });
+    io.observe(el);
+    return () => {
+      seen = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
+  }, [ref, on]);
+}
+export const smooth = (v: number, a = 0, b = 1) => {
+  const x = clamp((v - a) / (b - a));
+  return x * x * (3 - 2 * x);
+};
