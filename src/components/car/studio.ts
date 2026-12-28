@@ -7,9 +7,10 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 
 /**
  * What the paint sees. Car bodies are photographed under a few large, soft-edged light sources with
- * darkness in between; the dark is what gives the highlights their shape.
+ * darkness in between; the dark is what gives the highlights their shape. `gels` colours the light on the left, on the
+ * right and behind.
  */
-export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THREE.Color) {
+export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THREE.Color, gels?: [THREE.Color, THREE.Color, THREE.Color]) {
   const room = new THREE.Scene();
   const soft = (stops: [number, number][], vertical: boolean) => {
     const c = document.createElement("canvas");
@@ -34,16 +35,21 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer, backdrop?: THRE
   // overhead light. Over the car it's three separate strips with darkness between them: black paint has no colour of
   // its own to show, so it needs edges to reflect. Pictures on a backdrop keep one broad softbox
   add(new THREE.PlaneGeometry(5, 13), light(2.6, 1, 0.97, 0.93, soft(backdrop ? [[0, 0], [0.22, 0.75], [0.5, 1], [0.78, 0.75], [1, 0]] : [[0, 0], [0.16, 0.5], [0.24, 0.5], [0.3, 0.02], [0.42, 0.02], [0.47, 1], [0.53, 1], [0.58, 0.02], [0.7, 0.02], [0.76, 0.5], [0.84, 0.5], [1, 0]], false)), [0, 9, 0], [Math.PI / 2, 0, 0]);
+  const gel = (v: number, i: number, k: number, map: THREE.Texture | null = null) => {
+    const c = new THREE.Color(1, 0.98, 0.95);
+    if (gels) c.lerp(gels[i], k);
+    return light(v, c.r, c.g, c.b, map);
+  };
   // two long tubes running nose to tail: these draw the thin lines that trace the shoulders
   for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.3, 0.12, 17), light(26, 1, 0.98, 0.95), [4.4 * s, 5.4, 0]);
   // a low tube down each side: the bright line that picks out the shoulder crease and the scallop in the door
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.16, 15), light(15, 1, 0.98, 0.95), [8.2 * s, 2.05, 0]);
+  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.16, 15), gel(15, s < 0 ? 0 : 1, 0.35), [8.2 * s, 2.05, 0]);
   // side walls: light above, dark below, so the flanks get a horizon
   const wall = soft([[0, 0], [0.12, 0.9], [0.45, 1], [0.72, 0.28], [0.86, 0.02], [1, 0]], true);
-  for (const s of [-1, 1]) add(new THREE.PlaneGeometry(20, 6), light(1.0, 1, 0.96, 0.92, wall), [12 * s, 3.1, 0], [0, (-Math.PI / 2) * s, 0]);
+  for (const s of [-1, 1]) add(new THREE.PlaneGeometry(20, 6), gel(gels ? 1.2 : 1, s < 0 ? 0 : 1, 0.7, wall), [12 * s, 3.1, 0], [0, (-Math.PI / 2) * s, 0]);
   add(new THREE.PlaneGeometry(9, 1.2), light(4.2, 1, 0.97, 0.92, soft([[0, 0], [0.3, 1], [0.7, 1], [1, 0]], true)), [0, 2.4, 13], [0, Math.PI, 0]);
   // the lit wall behind, for the edge of the tail and the robot's back
-  add(new THREE.PlaneGeometry(15, 1.5), light(3.4, 1, 0.98, 0.95), [0, 3.4, -13]);
+  add(new THREE.PlaneGeometry(15, 1.5), gel(3.4, 2, 0.85), [0, 3.4, -13]);
   add(new THREE.PlaneGeometry(60, 60), b ? light(0.3, b.r, b.g, b.b) : light(0.014, 1, 0.95, 0.9), [0, -0.4, 0], [-Math.PI / 2, 0, 0]);
 
   const pmrem = new THREE.PMREMGenerator(renderer);

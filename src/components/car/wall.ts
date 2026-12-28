@@ -45,6 +45,10 @@ export function ledWall() {
     base: { value: new THREE.Color() },
     ink: { value: new THREE.Color() },
     lit: { value: 20 },
+    time: { value: 0 },
+    /** the colours the last word and this one run through, left to right */
+    pa: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+    pb: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
     floodColor: { value: new THREE.Color(0xe4e3e0) },
   };
   const mat = new THREE.ShaderMaterial({
@@ -58,7 +62,9 @@ export function ledWall() {
     fragmentShader: /* glsl */ `
       uniform sampler2D a, b;
       uniform vec4 ra, rb;
-      uniform float swap, flood, lit;
+      uniform float swap, flood, lit, time;
+      uniform vec3 pa[3], pb[3];
+      vec3 run(vec3 p[3], float k) { return k < 0.5 ? mix(p[0], p[1], k * 2.0) : mix(p[1], p[2], k * 2.0 - 1.0); }
       uniform vec3 floodColor, base, ink;
       varying vec2 vP;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -73,12 +79,22 @@ export function ledWall() {
         float h = hash(cab);
         float on = step(h * 0.92 + 0.04, swap);
         float w = mix(word(a, ra, vP), word(b, rb, vP), on);
+        // the colour drifts along the wall, and light keeps streaming through it the way the air goes
+        float k = clamp(0.5 + vP.x / 15.0 + 0.1 * sin(time * 0.35 + vP.y * 0.5), 0.0, 1.0);
+        vec3 tint = mix(run(pa, k), run(pb, k), on);
+        float row = floor(vP.y * 7.0);
+        float rh = hash(vec2(row, 3.0));
+        float a = fract(vP.x * (0.05 + 0.03 * rh) + time * (0.1 + 0.16 * rh) + rh * 9.0);
+        float line = smoothstep(0.5, 0.25, abs(fract(vP.y * 7.0) - 0.5)) * step(0.45, rh);
+        float stream = pow(1.0 - a, 9.0) * smoothstep(0.0, 0.015, a) * line;
+        float halo = exp(-pow((vP.y - rb.y) / 3.2, 2.0)) * exp(-pow(vP.x / 9.0, 2.0));
         // the last picture is plain light, spreading from the middle
         float d = length((cab / 2.0 - vec2(0.0, 3.4)) / vec2(${(WALL_W / 2).toFixed(1)}, 9.0));
         float fl = smoothstep(0.0, 0.10, flood * (1.35 + d * 0.6) - d * 0.95 - h * 0.22);
         // brighter toward the middle, the way a big wall falls off to the camera
         float up = step(cab.y / 2.0 + h * 0.9, lit);
-        vec3 pic = mix(base * (1.0 - 0.22 * smoothstep(3.0, 14.0, length(vP - vec2(0.0, 3.0)))), ink, w) * (0.985 + 0.03 * h) * up;
+        vec3 dark = base * (1.0 - 0.22 * smoothstep(3.0, 14.0, length(vP - vec2(0.0, 3.0)))) + tint * (0.045 * halo + 0.5 * stream * halo);
+        vec3 pic = mix(dark, mix(tint, ink, 0.05) * (0.95 + 0.6 * stream), w) * (0.985 + 0.03 * h) * up;
         pic = mix(pic, floodColor * (0.985 + 0.015 * h), fl);
 
         // diodes, visible only when the camera is near enough to resolve them

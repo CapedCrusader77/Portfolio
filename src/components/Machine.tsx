@@ -5,6 +5,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "./car/car";
+import { airflow, type Palette } from "./car/air";
 import { studioEnvironment, stageFloor } from "./car/studio";
 import { ledWall, WALL, WALL_H, WALL_INK } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
@@ -129,6 +130,9 @@ const WORDS: [number, string, number, number][] = [
   [0.575, "LIMBS", 17.5, 5],
   [0.79, "STAND", 18.5, 4.9],
 ];
+/** the colours the wall and the air run through, left to right */
+const palette = (...c: string[]) => c.map((x) => new THREE.Color(x)) as Palette;
+const SUNSET = palette("#ffb04a", "#ff4d4d", "#ff5f9e");
 /** how far behind the machine the wall stands */
 const WALL_BACK = 6.2;
 
@@ -174,7 +178,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     const fog = new THREE.Fog(0x070707, 16, 46);
     scene.fog = fog;
 
-    const envRT = studioEnvironment(renderer);
+    const envRT = studioEnvironment(renderer, undefined, [new THREE.Color("#ff8a9a"), new THREE.Color("#ff5a4a"), new THREE.Color("#ff9a3c")]);
     scene.environment = envRT.texture;
 
     const wall = ledWall();
@@ -600,6 +604,11 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       bakeTimer = window.setTimeout(work, 200);
     }
 
+    /* ---------------- air ---------------- */
+    const air = airflow(renderer, machine, window.innerWidth < 860);
+    machine.add(air.mesh);
+    [air.u.c0.value, air.u.c1.value, air.u.c2.value] = SUNSET;
+
     /* ---------------- floor ---------------- */
     const { floor: reflector, u: floorU } = stageFloor(wx.noise);
     reflector.position.y = -0.008;
@@ -776,6 +785,10 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     wall.u.base.value.set(WALL);
     wall.u.ink.value.set(WALL_INK);
 
+    let airRun = 0;
+    let hand = 0;
+    let handOn = 0;
+
     /* ---------------- loop ---------------- */
     let w = 0;
     let h = 0;
@@ -809,6 +822,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       renderer.setSize(w, h, false);
       composer.setPixelRatio(pr);
       composer.setSize(w, h);
+      air.u.size.value.set(w, h);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
     };
@@ -819,6 +833,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       targetDive = reduce ? 0 : clamp((s - CHANGE) / (1 - CHANGE));
     };
     const onPointer = (e: PointerEvent) => {
+      handOn = e.pointerType === "mouse" && window.scrollY < window.innerHeight * 0.5 ? 1 : 0;
       pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
       if (dragging) {
@@ -1014,6 +1029,9 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       put(wi, wall.u.b, wall.u.rb);
       wall.u.swap.value = wi ? clamp((progress - WORDS[wi][0]) / 0.022) : 1;
       wall.u.flood.value = flood;
+      wall.u.time.value = reduce ? 0 : t;
+      wall.u.pa.value = SUNSET;
+      wall.u.pb.value = SUNSET;
       floorU.flood.value = flood;
       floorU.back.value.setRGB(mix(0.0021, 0.6, flood), mix(0.0021, 0.59, flood), mix(0.0021, 0.57, flood));
       // in: the last stretch is covered evenly by eye, so distance shrinks by the same share each moment
@@ -1043,6 +1061,21 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       }
       if (inside) barrel.set(clamp((dive - IN) / (0.975 - IN)), t, camera);
       bloom.strength = 0.32 + (inside ? -0.24 : -0.12 * stage(dive, 0.1, 0.3));
+      // the wind blows while it's a car. Scrolling spins the fan up, then the doors open and it dies away
+      const gust = stage(progress, 0, 0.05);
+      const blow = 1 - stage(progress, 0.045, 0.13);
+      air.mesh.visible = blow > 0.01 && !inside;
+      if (air.mesh.visible) {
+        airRun += dt * (reduce ? 0 : 0.34 + gust * 0.9 + Math.min(0.6, Math.abs(userVel) * 14));
+        hand += ((dragging ? 0 : handOn) - hand) * (1 - Math.exp(-dt * 5));
+        air.u.t.value = reduce ? 0 : t;
+        air.u.run.value = airRun;
+        air.u.amount.value = blow;
+        air.u.push.value = hand;
+        camera.updateMatrixWorld();
+        air.u.eye.value.copy(camera.position);
+        air.u.ray.value.set(pointer.x, -pointer.y, 0.5).unproject(camera).sub(camera.position).normalize();
+      }
       // open with the car raised, leaving the floor for the words; the robot stands dead centre
       const poster = 1 - stage(progress, 0.02, 0.28);
       camera.setViewOffset(w, h, 0, h * (w >= 860 ? 0.085 : 0.13) * poster, w, h);
@@ -1169,6 +1202,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       window.clearTimeout(bakeTimer);
       gone = true;
       wall.dispose();
+      air.dispose();
       barrel.dispose();
       io.disconnect();
       window.removeEventListener("resize", resize);
