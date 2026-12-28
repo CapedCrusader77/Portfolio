@@ -8,6 +8,7 @@ import { CENTRE, FRONT, REAR, buildCar, buildWheel, type CarMats } from "./car/c
 import { studioEnvironment, wetFloor } from "./car/studio";
 import { ledWall, WALL, WALL_H, WALL_INK } from "./car/wall";
 import { bakeOcclusion, capGlints, weather, weatherMap, weave, type Asm, type Flap } from "./mech/kit";
+import Poster from "./Poster";
 import { attach, robotParts, segPose, type Pose } from "./mech/robot";
 
 /* ================================================================== *
@@ -1107,6 +1108,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
   return (
     <section ref={sectionRef} id="top" className="machine">
       <div className="machine__stage">
+        <Poster />
         <canvas ref={canvasRef} className="machine__canvas" data-cursor="Drag" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
         <div ref={introRef} className="machine__intro">
           {intro}

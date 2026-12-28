@@ -4,12 +4,16 @@ import Contact from "./components/Contact";
 import Cursor from "./components/Cursor";
 import Lab from "./components/Lab";
 import Nav from "./components/Nav";
+import Poster from "./components/Poster";
 import Swarm from "./components/Swarm";
 import Terminal from "./components/Terminal";
 import Work from "./components/Work";
 
 // three.js is most of this site's weight, so the words never wait for it
-const Machine = lazy(() => import("./components/Machine"));
+// (but it starts downloading alongside them)
+const scene = import("./components/Machine");
+scene.catch(() => {});
+const Machine = lazy(() => scene);
 
 function Intro() {
   return (
@@ -39,6 +43,7 @@ export default function App() {
   const waiting = (
     <section id="top" className="machine">
       <div className="machine__stage">
+        <Poster />
         <div className="machine__intro">
           <Intro />
         </div>
