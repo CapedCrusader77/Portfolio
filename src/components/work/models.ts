@@ -172,8 +172,41 @@ const motionproof = (root: THREE.Group): Model => {
   const RATIO = 14 / (14 + 44); // carrier turns per sun turn, with the ring held still
   let a = 0;
   let kick = 0;
-  let speed = 1;
   let rate = 0;
+  // the point of the project: the same joint built a thousand times, no two alike. Each copy adds up its own five
+  // small errors, and a needle shows where its output ends up. The angle is drawn 32 times larger than it is
+  const COPIES = 1000;
+  const LIMIT = 1; // degrees
+  const DRAWN = (32 * PI) / 180;
+  const dice = rng(77);
+  const error = Float32Array.from({ length: COPIES }, () => [0, 0, 0, 0, 0].reduce((sum) => sum + (dice() - 0.5), 0));
+  const fan = group(g);
+  const needle = new THREE.BoxGeometry(1.3, 0.007, 0.007).translate(-2.1, 0, 0);
+  const needles = new THREE.InstancedMesh(needle, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }), COPIES);
+  const marks = [-1, 1].map((s) => put(fan, new THREE.BoxGeometry(1.6, 0.028, 0.028).translate(-2.25, 0, 0), lamp(0.9, 0.9, 0.88), [0, 0, 0], [0, s * LIMIT * DRAWN, 0]));
+  fan.add(needles);
+  for (const l of [needles, ...marks]) {
+    l.userData.light = true;
+    l.raycast = () => {};
+  }
+  let loose = 1;
+  let built = 0;
+  const good = new THREE.Color(0.24, 0.24, 0.23);
+  const poor = new THREE.Color(1, 0.36, 0.02);
+  const passed = new Uint16Array(COPIES + 1);
+  const spread = () => {
+    const M = new THREE.Matrix4();
+    error.forEach((e, i) => {
+      const deg = e * loose;
+      const ok = Math.abs(deg) <= LIMIT;
+      passed[i + 1] = passed[i] + (ok ? 1 : 0);
+      needles.setMatrixAt(i, M.makeRotationY(deg * DRAWN).setPosition(0, (i % 7) * 0.012, 0));
+      needles.setColorAt(i, ok ? good : poor);
+    });
+    needles.instanceMatrix.needsUpdate = true;
+    needles.instanceColor!.needsUpdate = true;
+  };
+  spread();
   return {
     set(q, _t, dt) {
       seats.forEach(([part, x, home], i) => {
@@ -183,7 +216,12 @@ const motionproof = (root: THREE.Group): Model => {
         part.position.y = mix(x, home, ease(q, 0.12 + n * 0.22, 0.42 + n * 0.22)) + (i ? 1 : -1) * 2.1 * smooth(Math.min(1, pops[i]));
       });
       kick *= Math.exp(-dt * 0.9);
-      rate = speed * (0.8 + 5 * ease(q, 0.62, 0.8)) + kick;
+      rate = 0.8 + 5 * ease(q, 0.6, 0.7) * (1 - 0.8 * ease(q, 0.9, 1)) + kick;
+      built = Math.round(COPIES * ease(q, 0.62, 0.92));
+      needles.count = built;
+      fan.visible = built > 0;
+      fan.position.y = o.position.y + 0.3;
+      marks.forEach((k) => k.scale.setScalar(Math.max(0.001, ease(q, 0.6, 0.68))));
       a += dt * rate;
       const turn = (st: typeof one, sun: number) => {
         st.s.rotation.y = sun;
@@ -201,10 +239,10 @@ const motionproof = (root: THREE.Group): Model => {
       else kick = Math.min(40, kick + 22);
     },
     act(name, v) {
-      if (name === "speed") speed = v;
+      if (name === "loose") (loose = v), spread();
       else kick = Math.min(40, kick + 22);
     },
-    read: () => `Motor ${Math.round((rate * 60) / (PI * 2))} rpm, output ${((rate * RATIO * RATIO * 60) / (PI * 2)).toFixed(1)} rpm`,
+    read: () => (built ? `${passed[built].toLocaleString("en")} of ${built.toLocaleString("en")} copies land within ${LIMIT}°` : `Motor ${Math.round((rate * 60) / (PI * 2))} rpm, output ${((rate * RATIO * RATIO * 60) / (PI * 2)).toFixed(1)} rpm`),
   };
 };
 
@@ -386,7 +424,7 @@ const turncoat = (root: THREE.Group): Model => {
   };
 };
 
-/* ---------------- Bastion: a fault climbs through the racks, and is cleared the same way ---------------- */
+/* ---------------- Bastion: a scan passes along the racks and marks what fails; the fix comes back the other way ---------------- */
 const TOP = 5.2;
 const bastion = (root: THREE.Group): Model => {
   const r = rng(23);
@@ -451,8 +489,14 @@ const bastion = (root: THREE.Group): Model => {
   });
   const glow = new THREE.PointLight(0xffa030, 0, 9, 1.5);
   root.add(glow);
-  // the fault starts in the middle and spreads outwards
-  const wait = [2, 1, 0, 1, 2];
+  // the line of light that reads them
+  const beam = put(root, new THREE.BoxGeometry(0.035, 5.5, 0.035), lamp(2.6, 2.5, 2.3), [0, 2.75, 0.42]);
+  const wash = new THREE.PointLight(0xfff2de, 0, 6, 1.4);
+  root.add(wash);
+  beam.userData.light = true;
+  beam.raycast = () => {};
+  const FROM = -1.4;
+  const TO = 9.5;
   const bad = (i: number) => racks[i].u.hi.value > 0.1 && racks[i].u.lo.value < TOP - 0.1;
   return {
     act(_name, i) {
@@ -465,11 +509,21 @@ const bastion = (root: THREE.Group): Model => {
       return n ? `${n} of 5 racks failing a check` : "All five racks pass";
     },
     set(q, t, dt) {
+      const there = ease(q, 0.04, 0.46);
+      const back = ease(q, 0.6, 0.94);
+      const x = back > 0 ? mix(TO, FROM, back) : mix(FROM, TO, there);
+      const shine = back > 0 ? Math.sin(back * PI) : Math.sin(there * PI);
+      beam.visible = shine > 0.01;
+      beam.position.x = x;
+      beam.scale.y = Math.min(1, shine * 4);
+      wash.position.set(x, 2.6, 1.5);
+      wash.intensity = 16 * Math.min(1, shine * 2);
       let sum = 0;
       let mid = 0;
       racks.forEach((k, i) => {
-        let hi = ease(q, 0.08 + wait[i] * 0.1, 0.26 + wait[i] * 0.1);
-        let lo = ease(q, 0.56 + wait[i] * 0.06, 0.74 + wait[i] * 0.06);
+        const mine = i * 2.02;
+        let hi = ease(back > 0 ? TO : x, mine - 0.6, mine + 2.2);
+        let lo = back > 0 ? 1 - ease(x, mine - 1.4, mine + 0.8) : 0;
         if (k.hand !== null) {
           // broken or mended by hand: climbs at its own pace from here on
           if (k.hand) (k.fixed = 0), (k.broken = Math.min(1, k.broken + dt * 1.4));
@@ -531,7 +585,7 @@ const trustgraph = (root: THREE.Group): Model => {
     y += 0.505;
   }
   // where the top ones come to rest, and which way they tumble
-  const rest: [number, number, number][] = [[3.6, 0.6, 0.5], [-2.9, 2.2, 0.9], [2.2, 3.5, 1.35], [4.7, -1.6, 0.2], [0.2, 4.4, -0.2], [-3.4, -1.2, 0.4]];
+  const rest: [number, number, number][] = [[-3.0, 1.5, 0.5], [3.1, -1.9, 0.9], [-2.8, 2.9, 1.35], [4.3, -3.0, 0.2], [-1.5, 3.9, -0.2], [-3.7, -1.2, 0.4]];
   root.updateMatrixWorld(true);
   const falls = upper.map((b, i) => {
     const home = { p: b.o.position.clone(), q: b.o.quaternion.clone(), parent: b.o.parent! };

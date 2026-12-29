@@ -29,8 +29,8 @@ const canPlay = () => {
 };
 
 /**
- * One pinned stage. Scrolling runs each project's model, then a window opens from the middle of the next one's
- * subject until it fills the screen. Without WebGL, or with reduced motion, it's a plain page with still pictures.
+ * One pinned stage. Scrolling runs each project's model, then a ring opens on the next one's subject and grows until
+ * it has passed the edges of the screen. Without WebGL, or with reduced motion, it's a plain page with still pictures.
  */
 export default function Work() {
   const [live] = useState(canPlay);
@@ -49,6 +49,14 @@ export default function Work() {
     const el = pin.current!;
     const cv = canvas.current!;
     const cards = [...el.querySelectorAll<HTMLElement>(".shot")];
+    // plain numbers count up; ranges and fractions are left as they are
+    const counts = cards.map((c) =>
+      [...c.querySelectorAll<HTMLElement>(".shot__nums dd")].map((o) => {
+        const full = o.textContent ?? "";
+        const n = /^[\d,]+$/.test(full) ? +full.replace(/,/g, "") : 0;
+        return { o, at: (k: number) => (n > 9 && k < 1 ? Math.round(n * smooth(k)).toLocaleString("en") : full) };
+      })
+    );
     let stage: Stage | null = null;
     let dead = false;
     let raf = 0;
@@ -58,6 +66,7 @@ export default function Work() {
     let front = 0;
     let held = false;
     let tick = 0;
+    const names = [...el.querySelectorAll<HTMLElement>(".reel button")];
     const reads = cards.map((c) => c.querySelector(".play__read"));
     send.current = (i, name, v) => stage?.act(i, name, v);
     const tell = (tag: readonly [string, string] | null, x: number, y: number) => {
@@ -90,18 +99,28 @@ export default function Work() {
         c.style.visibility = seen ? "visible" : "hidden";
         if (!seen) return;
         const p = clamp((s - i * LONG + WIPE * 0.35) / (LONG - WIPE * 0.75));
-        // the window: it starts as a slit on the subject and opens to the edges
         // (once the old words have gone)
         const w = i ? smooth(clamp((into - 0.2) / 0.8)) : 1;
         const cx = narrow ? 0.5 : projects[i].side === "left" ? 0.285 : 0.715;
         const cy = narrow ? 0.29 : 0.5;
-        const tall = Math.min(1, w * 1.7);
-        const pane = { i, p, x0: cx * (1 - w), x1: cx + (1 - cx) * w, y0: cy * (1 - tall), y1: cy + (1 - cy) * tall };
-        panes.push(pane);
-        c.style.clipPath = `inset(${pane.y0 * 100}% ${(1 - pane.x1) * 100}% ${(1 - pane.y1) * 100}% ${pane.x0 * 100}%)`;
-        c.style.setProperty("--say", String(Math.min(i ? clamp((into - 0.72) / 0.28) : 1, 1 - clamp(out / 0.2))));
+        const wide = el.offsetWidth;
+        const x = cx * wide;
+        const y = cy * vh;
+        const far = Math.hypot(Math.max(x, wide - x), Math.max(y, vh - y)) + 6;
+        const r = far * w;
+        const whole = w >= 1;
+        panes.push({ i, p, x0: 0, x1: 1, y0: 0, y1: 1, iris: whole ? undefined : { x, y, r } });
+        c.style.clipPath = whole ? "none" : `circle(${r.toFixed(1)}px at ${x.toFixed(1)}px ${y.toFixed(1)}px)`;
+        const say = Math.min(i ? clamp((into - 0.66) / 0.34) : 1, 1 - clamp(out / 0.2));
+        c.style.setProperty("--say", String(say));
+        // the figures run up with the words
+        counts[i].forEach((d) => {
+          const t = d.at(say);
+          if (d.o.textContent !== t) d.o.textContent = t;
+        });
         c.style.setProperty("--p", String(p));
-        if (into > 0.5) top = i;
+        names[i]?.style.setProperty("--p", String(p));
+        if (into > 0.6) top = i;
       });
       if (top !== front) {
         front = top;
@@ -253,8 +272,8 @@ export default function Work() {
                 <div className="play">
                   {p.id === "motionproof" && (
                     <label className="play__row">
-                      Motor speed
-                      <input type="range" min={0} max={5} step={0.1} defaultValue={1} onChange={(e) => send.current(i, "speed", +e.target.value)} />
+                      Looser parts
+                      <input type="range" min={0.4} max={2.4} step={0.05} defaultValue={1} onChange={(e) => send.current(i, "loose", +e.target.value)} />
                     </label>
                   )}
                   {p.id === "offscript" && (

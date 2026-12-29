@@ -124,7 +124,13 @@ h1, h2, h3, h4 { font-weight: 800; font-stretch: 118%; letter-spacing: -0.035em;
 .work[data-live] .shot__pic { position: absolute; inset: 0; width: auto; height: auto; transform: none; filter: none; }
 .work__pin[data-ready] .shot { background: none; }
 .work__pin[data-ready] .shot__pic { opacity: 0; }
-.work[data-live] .shot__text { opacity: var(--say); transform: translateY(calc((1 - var(--say)) * 34px)); user-select: text; -webkit-user-select: text; }
+.work[data-live] .shot__text { opacity: 1; transform: none; user-select: text; -webkit-user-select: text; }
+/* the words arrive one line after another */
+.work[data-live] .shot__text > * { --k: clamp(0, var(--say) * 1.7 - var(--n, 0) * 0.17, 1); opacity: var(--k); transform: translateY(calc((1 - var(--k)) * 46px)); }
+.shot__text > :nth-child(2) { --n: 1; }
+.shot__text > :nth-child(3) { --n: 2; }
+.shot__text > :nth-child(4) { --n: 3; }
+.shot__text > :nth-child(5) { --n: 4; }
 .play { position: absolute; z-index: 1; right: var(--gutter); bottom: clamp(28px, 6vh, 64px); display: grid; justify-items: end; gap: 8px; max-width: min(46vw, 620px); opacity: var(--say); text-align: right; user-select: none; }
 .shot[data-side="left"] .play { right: auto; left: var(--gutter); justify-items: start; text-align: left; }
 .play__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: inherit; gap: 8px; font-weight: 650; }
@@ -148,7 +154,8 @@ h1, h2, h3, h4 { font-weight: 800; font-stretch: 118%; letter-spacing: -0.035em;
 .reel button { position: relative; min-height: 44px; padding: 0 12px; border: 0; background: none; font-weight: 650; opacity: 0.55; transition: opacity 0.25s; }
 .reel button:hover, .reel button[aria-current] { opacity: 1; }
 .reel button::after { content: ""; position: absolute; inset: auto 12px 6px; height: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform 0.5s var(--out); }
-.reel button[aria-current]::after { transform: none; }
+/* and fills as you scroll through the project */
+.reel button[aria-current]::after { transform: scaleX(calc(0.08 + 0.92 * var(--p, 1))); transition: none; }
 
 /* ---------- more work ---------- */
 .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding: clamp(28px, 6vh, 64px) var(--gutter) clamp(56px, 10vh, 110px); }

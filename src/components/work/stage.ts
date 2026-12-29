@@ -20,7 +20,7 @@ type Set = {
   light: number;
 };
 const SETS: Record<string, Set> = {
-  motionproof: { make: models.motionproof, eye: [2.2, 4.2, 14.5], aim: [0, 2.75, 0], fov: 34, wide: 11.4, swing: [0.1, -0.25], near: [1, 0.6], key: [-5, 9, 6], light: 2.2 },
+  motionproof: { make: models.motionproof, eye: [2.2, 4.2, 14.5], aim: [0, 3.0, 0], fov: 34, wide: 11.4, swing: [0.1, -0.5], near: [1, 0.86], key: [-5, 9, 6], light: 2.2 },
   offscript: { make: models.offscript, eye: [-7.4, 3.3, 10.4], aim: [-0.2, 1.6, 0], fov: 34, wide: 9.4, swing: [-0.25, 0.32], near: [1.06, 0.92], key: [-5, 9, 6], light: 2 },
   turncoat: { make: models.turncoat, eye: [-1.4, 3.6, 13], aim: [0, 2.25, 0.6], fov: 34, wide: 8.4, swing: [-0.35, 0.22], near: [1.08, 0.94], key: [-5, 9, 6], light: 2.4 },
   bastion: { make: models.bastion, eye: [-3.4, 2.4, 11], aim: [4.0, 2.4, -0.4], fov: 34, wide: 10.4, swing: [0.3, -0.35], near: [1, 0.92], key: [2, 6, 8], light: 1.8 },
@@ -32,7 +32,7 @@ const SETS: Record<string, Set> = {
 };
 
 /** what's on screen this frame: a project, how far through it, and the window it shows through (0 to 1, from the top left) */
-export type Pane = { i: number; p: number; x0: number; y0: number; x1: number; y1: number };
+export type Pane = { i: number; p: number; x0: number; y0: number; x1: number; y1: number; /** seen through a round opening instead: centre and radius in pixels */ iris?: { x: number; y: number; r: number } };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -59,7 +59,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     const model = s.make(body);
     body.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh) m.castShadow = m.receiveShadow = true;
+      if (m.isMesh && !m.userData.light) m.castShadow = m.receiveShadow = true;
     });
     const key = new THREE.DirectionalLight(0xffffff, s.light);
     key.position.set(...s.key).multiplyScalar(1.6).add(new THREE.Vector3(...s.aim));
@@ -130,6 +130,31 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     return { s, scene, body, model, side, hand, key, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
   });
 
+  // a project seen through a round opening is drawn first, kept as a picture, and laid over the one before it
+  let kept = new THREE.FramebufferTexture(1, 1);
+  const hole = new THREE.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: { pic: { value: kept }, size: { value: new THREE.Vector2() }, at: { value: new THREE.Vector2() }, r: { value: 0 }, one: { value: 1 }, ring: { value: 1 } },
+    vertexShader: "void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }",
+    fragmentShader: `uniform sampler2D pic; uniform vec2 size, at; uniform float r, one, ring;
+      void main(){
+        vec2 p = gl_FragCoord.xy - at; float d = length(p);
+        // it comes toward you a little as it opens
+        vec3 c = texture2D(pic, (at + p * (1.0 - 0.14 * ring)) / size).rgb;
+        float line = (1.0 - smoothstep(1.0 * one, 2.2 * one, abs(d - r))) * ring;
+        c = mix(c, vec3(0.94, 0.64, 0.1), line);
+        gl_FragColor = vec4(c, 1.0 - smoothstep(r + 1.2 * one, r + 2.4 * one, d));
+      }`,
+  });
+  const lid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), hole);
+  lid.frustumCulled = false;
+  const over = new THREE.Scene().add(lid);
+  const eyeless = new THREE.Camera();
+  trash.push(hole, lid.geometry);
+
   let w = 1;
   let h = 1;
   const resize = () => {
@@ -137,6 +162,10 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     h = canvas.clientHeight || 1;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, w < 900 ? 1.75 : 1.5));
     renderer.setSize(w, h, false);
+    kept.dispose();
+    kept = new THREE.FramebufferTexture(canvas.width, canvas.height);
+    hole.uniforms.pic.value = kept;
+    hole.uniforms.size.value.set(canvas.width, canvas.height);
   };
   resize();
 
@@ -211,7 +240,9 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
       const e = 1 - Math.exp(-dt * 7);
       soft.x += (pointer.x - soft.x) * e;
       soft.y += (pointer.y - soft.y) * e;
-      for (const v of panes) {
+      const one = canvas.width / w;
+      // the round ones go first, because each has to be copied off the canvas before the rest is drawn
+      for (const v of [...panes].sort((a, b) => +!!b.iris - +!!a.iris)) {
         const r = rooms[v.i];
         if (!held) {
           r.yaw = clamp(r.yaw + r.vel, -1.5, 1.5);
@@ -225,10 +256,23 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
         r.hand.position.copy(r.cam.position).addScaledVector(up, r.cam.position.distanceTo(r.key.target.position) * 0.72);
         renderer.setScissor(v.x0 * w, (1 - v.y1) * h, (v.x1 - v.x0) * w, (v.y1 - v.y0) * h);
         renderer.render(r.scene, r.cam);
+        if (v.iris) renderer.copyFramebufferToTexture(kept);
+      }
+      const round = panes.find((v) => v.iris)?.iris;
+      if (round) {
+        hole.uniforms.at.value.set(round.x * one, (h - round.y) * one);
+        hole.uniforms.r.value = round.r * one;
+        hole.uniforms.one.value = one;
+        hole.uniforms.ring.value = clamp(1.25 - round.r / Math.hypot(w, h) / 0.72, 0, 1);
+        renderer.setScissor(0, 0, w, h);
+        renderer.autoClear = false;
+        renderer.render(over, eyeless);
+        renderer.autoClear = true;
       }
     },
     dispose() {
       trash.forEach((d) => d.dispose());
+      kept.dispose();
       rooms.forEach((r) =>
         r.scene.traverse((o) => {
           const m = o as THREE.Mesh;

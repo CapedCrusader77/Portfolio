@@ -51,7 +51,7 @@ export const projects: Project[] = [
     repo: "https://github.com/CapedCrusader77/MotionProof",
     repoLabel: "See the code",
     image: "/art/motionproof.webp",
-    hint: "Point at a part to name it, tap to pull it out.",
+    hint: "A small model of the idea, run in your browser. Tap a part to pull it out.",
     paper: "#161817",
     ink: "#f1f0ec",
     alt: "A two-stage planetary gearbox pulled apart along its axis: motor, brass sun gears, planets, ring gears and output flange.",
