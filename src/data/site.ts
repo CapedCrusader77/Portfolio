@@ -185,8 +185,8 @@ export const stack: { title: string; id: string; image: string; paper: string; i
     title: "Systems and security",
     id: "padlock",
     image: "/art/padlock.webp",
-    paper: "#dadad6",
-    ink: "#111312",
+    paper: "#161817",
+    ink: "#f1f0ec",
     alt: "A heavy steel padlock closing a chain.",
     tools: [
       { name: "AI agent security", items: "Sandboxed replay, policy rules, strace, evidence reports", text: "Sealed containers with no network to replay what an agent tried, and system traces to see what it really did.", used: "Offscript, Turncoat" },
@@ -213,8 +213,8 @@ export const stack: { title: string; id: string; image: string; paper: string; i
     title: "Interfaces and web",
     id: "keyboard",
     image: "/art/keyboard.webp",
-    paper: "#dadad6",
-    ink: "#111312",
+    paper: "#161817",
+    ink: "#f1f0ec",
     alt: "A black keyboard with one amber key.",
     tools: [
       { name: "React 19, TypeScript", items: "React 19, TypeScript, Next.js, Tailwind", text: "Typed, component-driven front ends for telemetry-heavy products, this portfolio included.", used: "MotionProof, Offscript, TrustGraph, RootCause IQ, SIEGE" },

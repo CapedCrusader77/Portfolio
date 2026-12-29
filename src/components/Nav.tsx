@@ -26,8 +26,11 @@ export default function Nav() {
     ask();
     window.addEventListener("scroll", ask, { passive: true });
     window.addEventListener("resize", ask);
+    // a section changed its own colours without the page being scrolled
+    window.addEventListener("ink", ask);
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("ink", ask);
       window.removeEventListener("scroll", ask);
       window.removeEventListener("resize", ask);
     };

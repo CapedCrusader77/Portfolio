@@ -615,8 +615,8 @@ export function robotParts(M: MechMats) {
     return a.build();
   };
 
-  /** relaxed, half-closed hand: four three-link fingers and an opposed thumb. Palm faces inward (-x). */
-  const hand = (sx: number) => {
+  /** relaxed, half-closed hand: four three-link fingers and an opposed thumb. Palm faces inward (-x). `bare` leaves the fingers off */
+  const hand = (sx: number, bare = false) => {
     const a = new Asm(sx < 0);
     a.add(rod(0.12, 0.12, 20), M.dark, [0, 0, 0]);
     a.add(
@@ -630,6 +630,7 @@ export function robotParts(M: MechMats) {
     // back-of-hand armour and knuckle guard
     a.add(profile([[-0.13, 0.15], [0.13, 0.15], [0.2, 0.02], [0.18, -0.12], [-0.18, -0.12], [-0.2, 0.02]], 0.06, 0.016), M.armour, [0.115, -0.24, 0], [0, 0, 0.03]);
     a.add(profile([[-0.07, 0.08], [0.07, 0.08], [0.1, -0.02], [-0.1, -0.02]], 0.04), M.steel, [0.15, -0.2, 0]);
+    if (bare) return a.build();
     const finger = (base: P3, lens: number[], curls: number[], w: number, twist = 0) => {
       let [x, y] = [base[0], base[1]];
       let ang = 0;

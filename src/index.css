@@ -165,7 +165,7 @@ h1, h2, h3, h4 { font-weight: 800; font-stretch: 118%; letter-spacing: -0.035em;
 .more span { display: block; max-width: 26em; margin-top: 6px; color: var(--mute-d); }
 
 /* ---------- stack ---------- */
-.stack { display: grid; grid-template-columns: 6fr 5fr; background: var(--paper); color: var(--ink); transition: background-color 0.6s, color 0.4s; }
+.stack { --paper: #dadad6; --ink: #111312; display: grid; grid-template-columns: 6fr 5fr; background: var(--paper); color: var(--ink); transition: background-color 0.6s, color 0.4s; }
 .stack__pics { position: sticky; top: 0; height: 100svh; }
 .stack__pics img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.08); transition: opacity 0.6s, transform 1.4s var(--out); -webkit-mask-image: linear-gradient(270deg, transparent, #000 30%); mask-image: linear-gradient(270deg, transparent, #000 30%); }
 .stack__pics img[data-on] { opacity: 1; transform: none; }
@@ -185,6 +185,8 @@ h1, h2, h3, h4 { font-weight: 800; font-stretch: 118%; letter-spacing: -0.035em;
 .tool__more p + p { opacity: 0.82; font-size: 0.92em; }
 .tool__more p:last-child { padding-bottom: 22px; }
 .tool__more b { font-weight: 700; }
+.tool__more a { text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+.tool__more a:hover { text-decoration-color: var(--amber); text-decoration-thickness: 2px; }
 
 /* ---------- process ---------- */
 .process { padding: clamp(80px, 14vh, 160px) var(--gutter); background: var(--silver); color: var(--black); }
@@ -358,6 +360,17 @@ input[type="range"] { accent-color: #efa31a; }
 .stack[data-live][data-ready] .stack__pics { display: none; }
 .stack__canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; touch-action: pan-y; cursor: grab; }
 .stack[data-ready] .stack__canvas { opacity: 1; }
+.stack[data-live][data-ready] .stack__pin::after { display: none; }
+/* the heading takes the opposite of whatever the ring has put behind it, letter by letter */
+.stack[data-live][data-ready] .stack__list { z-index: auto; }
+.stack[data-live][data-ready] .stack__list h2 { color: #f1f0ec; mix-blend-mode: difference; }
+.stack[data-live] .stack__group { color: var(--ink); }
+.stack[data-live] .stack__group > * { --k: clamp(0, var(--say, 0) * 1.8 - var(--n, 0) * 0.16, 1); opacity: var(--k); transform: translateY(calc((1 - var(--k)) * 40px)); }
+.stack__group > :nth-child(2) { --n: 1; }
+.stack__group > :nth-child(3) { --n: 2; }
+.stack__group > :nth-child(4) { --n: 3; }
+.stack__group > :nth-child(5) { --n: 4; }
+.stack__group > :nth-child(6) { --n: 5; }
 .stack[data-live] .stack__pin::after { content: ""; position: absolute; inset: 0 0 0 44%; background: linear-gradient(90deg, transparent, var(--paper) 30%); pointer-events: none; }
 .stack[data-live] .stack__list { z-index: 1; }
 .stack[data-live] .stack__list { position: absolute; inset: 0 var(--gutter) 0 58%; padding: 0; pointer-events: none; }

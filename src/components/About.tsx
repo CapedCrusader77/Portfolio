@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { stack } from "../data/site";
+import { more, projects, stack } from "../data/site";
 import type { Pane, Stage } from "./work/stage";
 import { dots, step } from "./ink";
 import { Flex, canPlay, clamp, smooth, useHand, usePlayhead } from "./ui";
@@ -101,6 +101,25 @@ export function About() {
   );
 }
 
+/** the name of a project, linked to wherever it can be seen */
+function Where({ name }: { name: string }) {
+  const here = projects.find((p) => p.title === name);
+  const there = more.find((m) => m[0] === name);
+  if (here)
+    return (
+      <a href={`#${here.id}`} onClick={(e) => !window.dispatchEvent(new CustomEvent("project", { detail: here.id, cancelable: true })) && e.preventDefault()}>
+        {name}
+      </a>
+    );
+  if (there)
+    return (
+      <a href={there[2]} target="_blank" rel="noreferrer">
+        {name}
+      </a>
+    );
+  return <>{name}</>;
+}
+
 /** screens each group of tools gets */
 const SPAN = 1.7;
 export function Stack() {
@@ -110,7 +129,9 @@ export function Stack() {
   const ref = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
-  const box = useRef({ held: false, id: -1, x: 0, far: 0, auto: "" });
+  const box = useRef({ held: false, id: -1, x: 0, far: 0, auto: "", told: "" });
+  const chosen = useRef(at);
+  chosen.current = at;
 
   useEffect(() => {
     if (!live) return;
@@ -122,7 +143,7 @@ export function Stack() {
         if (!e.isIntersecting) return;
         load.disconnect();
         import("./work/stage")
-          .then((m) => m.createStage(cv, stack.map((g) => ({ id: g.id, paper: g.paper, side: "left" as const }))))
+          .then((m) => m.createStage(cv, stack.map((g) => ({ id: g.id, paper: g.paper, side: "left" as const, fade: true }))))
           .then((x) => (dead ? x.dispose() : (stage.current = x)))
           .catch(() => {});
       },
@@ -180,14 +201,19 @@ export function Stack() {
     const el = ref.current!;
     const last = stack.length - 1;
     const panes: Pane[] = [];
+    const [w, h] = [window.innerWidth, el.firstElementChild!.clientHeight];
+    const [x, y] = w < 900 ? [w * 0.5, h * 0.29] : [w * 0.285, h * 0.5];
+    const far = Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) + 6;
+    let top = 0;
     el.querySelectorAll<HTMLElement>(".stack__group").forEach((g, i) => {
       const from = i ? smooth(s, i * SPAN - 0.5, i * SPAN) : 1;
       const to = i < last ? smooth(s, (i + 1) * SPAN - 0.5, (i + 1) * SPAN) : 0;
-      // the next model rises over the last like a sheet; its words follow the same edge
-      if (from > 0 && to < 1) panes.push({ i, p: clamp((s - i * SPAN + 0.32) / (SPAN - 0.3)), x0: 0, x1: 1, y0: 1 - from, y1: 1 });
-      const o = clamp(from * 2 - 1) * (1 - clamp(to * 2));
-      g.style.opacity = String(o);
-      g.style.transform = `translateY(${(1 - from) * 40 - to * 40}vh)`;
+      // a ring opens on the next model and grows past the screen; its words come in once it has reached them
+      if (from > 0 && to < 1) panes.push({ i, p: clamp((s - i * SPAN + 0.32) / (SPAN - 0.3)), x0: 0, x1: 1, y0: 0, y1: 1, iris: from < 1 ? { x, y, r: far * from } : undefined });
+      if (from > 0.62) top = i;
+      const o = clamp(from * 2.6 - 1.6) * (1 - clamp(to * 3.4));
+      g.style.setProperty("--say", String(o));
+      g.style.transform = `translateY(${-to * 22}vh)`;
       g.style.visibility = o > 0.01 ? "visible" : "hidden";
     });
     const i = clamp(Math.floor((s + 0.2) / SPAN), 0, last);
@@ -199,14 +225,25 @@ export function Stack() {
       box.current.auto = id;
       setAt([i, k]);
     }
+    if (el.style.getPropertyValue("--ink") !== stack[top].ink) {
+      el.style.setProperty("--paper", stack[top].paper);
+      el.style.setProperty("--ink", stack[top].ink);
+      window.dispatchEvent(new Event("ink"));
+    }
     if (stage.current) {
+      // the model acts out whichever tool is open
+      const tell = chosen.current.join();
+      if (tell !== box.current.told) {
+        box.current.told = tell;
+        stage.current.act(chosen.current[0], "tool", chosen.current[1]);
+      }
       stage.current.draw(panes, t, dt, box.current.held);
       el.dataset.ready = "";
     }
   });
 
   return (
-    <section id="stack" className="stack" ref={ref} data-live={live || undefined} style={{ "--paper": stack[pic].paper, "--ink": stack[pic].ink, ...(live ? { height: `${(stack.length * SPAN - 0.3 + 1) * 100}svh` } : {}) } as CSSProperties}>
+    <section id="stack" className="stack" ref={ref} data-live={live || undefined} style={(live ? { height: `${(stack.length * SPAN - 0.3 + 1) * 100}svh` } : { "--paper": stack[pic].paper, "--ink": stack[pic].ink }) as CSSProperties}>
       <div className="stack__pin">
         <div className="stack__pics">
           {stack.map((g, i) => (
@@ -218,7 +255,7 @@ export function Stack() {
           <Flex>What I build with</Flex>
           <div className="stack__groups">
             {stack.map((g, i) => (
-              <div key={g.title} className="stack__group" data-on={i === pic || undefined} inert={live && i !== pic}>
+              <div key={g.title} className="stack__group" style={live ? ({ "--ink": g.ink } as CSSProperties) : undefined} data-on={i === pic || undefined} inert={live && i !== pic}>
                 <h3>{g.title}</h3>
                 {g.tools.map((t, k) => {
                   const on = at[0] === i && at[1] === k;
@@ -234,7 +271,13 @@ export function Stack() {
                             <b>With</b> {t.items}
                           </p>
                           <p>
-                            <b>Used in</b> {t.used}
+                            <b>Used in</b>{" "}
+                            {t.used.split(", ").map((u, n) => (
+                              <span key={u}>
+                                {n > 0 && ", "}
+                                <Where name={u} />
+                              </span>
+                            ))}
                           </p>
                         </div>
                       </div>

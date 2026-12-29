@@ -234,6 +234,19 @@ export default function Work() {
     window.scrollTo({ top: window.scrollY + b.getBoundingClientRect().top + (i * LONG + 0.02) * pin.current!.offsetHeight, behavior: "instant" });
   };
 
+  // other sections can ask for a project by name; the event is cancelled to say it was handled
+  useEffect(() => {
+    if (!live) return;
+    const ask = (e: Event) => {
+      const i = projects.findIndex((p) => p.id === (e as CustomEvent<string>).detail);
+      if (i < 0) return;
+      e.preventDefault();
+      go(i);
+    };
+    window.addEventListener("project", ask);
+    return () => window.removeEventListener("project", ask);
+  });
+
   return (
     <section id="work" className="work" aria-label="Projects" data-live={live || undefined}>
       <div ref={track} className="work__track" style={live ? { height: `${((N - 1) * LONG + LONG - WIPE + 1) * 100}svh` } : undefined}>

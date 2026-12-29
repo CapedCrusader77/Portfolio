@@ -13,6 +13,8 @@ type Set = {
   fov: number;
   /** how wide the subject is, in its own units, so it fits whatever room the words leave */
   wide: number;
+  /** how tall it is, for a phone, where it has to fit the top half; most are about 5.6 */
+  tall?: number;
   /** camera swing and distance over the length of the scroll */
   swing: [number, number];
   near: [number, number];
@@ -27,7 +29,7 @@ const SETS: Record<string, Set> = {
   trustgraph: { make: models.trustgraph, eye: [7.6, 4.6, 12], aim: [0.2, 2.95, 0.3], fov: 34, wide: 8.8, swing: [-0.25, 0.4], near: [0.96, 1.12], key: [-5, 9, 6], light: 2.2 },
   chip: { make: parts.chip, eye: [-3.4, 4.6, 7.4], aim: [0, 0.3, 1.2], fov: 32, wide: 7, swing: [-0.55, 0.35], near: [1.3, 0.86], key: [-5, 9, 6], light: 2 },
   padlock: { make: parts.padlock, eye: [-3.2, 2.6, 11], aim: [0, 2.0, 0], fov: 32, wide: 4.9, swing: [-0.7, 0.3], near: [1.25, 0.9], key: [-5, 9, 6], light: 2 },
-  forearm: { make: parts.forearm, eye: [-3.4, 2.3, 7], aim: [0, 2.35, 0], fov: 30, wide: 2.2, swing: [-0.9, 0.7], near: [1.1, 0.72], key: [-5, 9, 6], light: 2.2 },
+  forearm: { make: parts.forearm, eye: [-3.0, 2.1, 5.6], aim: [0, 2.05, 0], fov: 30, wide: 2.2, tall: 3.5, swing: [-0.9, 0.5], near: [1.1, 0.8], key: [-5, 9, 6], light: 2.2 },
   keyboard: { make: parts.keyboard, eye: [-3.5, 6.4, 9.5], aim: [1.6, 0.9, 0], fov: 32, wide: 13, swing: [0.35, -0.25], near: [1.15, 0.95], key: [-5, 9, 6], light: 2 },
 };
 
@@ -36,7 +38,7 @@ export type Pane = { i: number; p: number; x0: number; y0: number; x1: number; y
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export async function createStage(canvas: HTMLCanvasElement, list: { id: string; paper: string; side: "left" | "right" }[]) {
+export async function createStage(canvas: HTMLCanvasElement, list: { id: string; paper: string; side: "left" | "right"; /** the picture fades out toward the words */ fade?: boolean }[]) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -45,7 +47,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
   const envs = new Map<string, THREE.WebGLRenderTarget>();
   const trash: { dispose: () => void }[] = [];
 
-  const rooms = list.map(({ id, paper, side }) => {
+  const rooms = list.map(({ id, paper, side, fade }) => {
     const s = SETS[id];
     const scene = new THREE.Scene();
     const color = new THREE.Color(paper);
@@ -75,6 +77,23 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     // a lamp in the visitor's hand: it follows the pointer and rakes across the metal
     const hand = new THREE.PointLight(0xfff4e6, dark ? 70 : 34, 16, 1.7);
     scene.add(key, key.target, rim, hand);
+
+    const veil = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+        uniforms: { paper: { value: color }, thin: { value: 0 } },
+        vertexShader: "varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: "uniform vec3 paper; uniform float thin; varying vec2 q; void main(){ gl_FragColor = vec4(paper, mix(smoothstep(0.45, 0.6, q.x), smoothstep(0.6, 0.49, q.y), thin));\n#include <colorspace_fragment>\n}",
+      })
+    );
+    veil.frustumCulled = false;
+    veil.renderOrder = 50;
+    if (fade) scene.add(veil);
+    trash.push(veil.geometry, veil.material);
 
     // the floor is the same paper as the wall: only the shadow and a soft reflection tell them apart
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: dark ? 0.62 : 0.3 }));
@@ -115,7 +134,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     mirror.onBeforeRender = function (this: THREE.Object3D, ...a: Parameters<typeof draw>) {
       const r = a[0] as THREE.WebGLRenderer;
       const alpha = r.getClearAlpha();
-      shade.visible = false;
+      shade.visible = veil.visible = false;
       scene.background = null;
       r.setClearAlpha(0);
       r.setScissorTest(false);
@@ -123,11 +142,11 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
       r.setScissorTest(true);
       r.setClearAlpha(alpha);
       scene.background = color;
-      shade.visible = true;
+      shade.visible = veil.visible = true;
     };
     scene.add(mirror, shade);
     trash.push(mirror, shade.material);
-    return { s, scene, body, model, side, hand, key, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
+    return { s, scene, body, model, side, hand, key, veil, cam: new THREE.PerspectiveCamera(s.fov, 1, 0.2, 90), yaw: 0, vel: 0 };
   });
 
   // a project seen through a round opening is drawn first, kept as a picture, and laid over the one before it
@@ -183,7 +202,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
     eye.set(...s.eye).sub(aim);
     const half = Math.tan((s.fov * Math.PI) / 360);
     // room for the subject: the half of the screen the words don't use, or the top half of a phone
-    const fit = Math.max(eye.length(), s.wide / ((narrow ? 0.98 : 0.56) * 2 * half * cam.aspect), narrow ? 5.6 / (0.44 * 2 * half) : 0);
+    const fit = Math.max(eye.length(), s.wide / ((narrow ? 0.98 : 0.56) * 2 * half * cam.aspect), narrow ? (s.tall ?? 5.6) / (0.44 * 2 * half) : 0);
     const e = p * p * (3 - 2 * p);
     const d = fit * (s.near[0] + (s.near[1] - s.near[0]) * e);
     const yaw = s.swing[0] + (s.swing[1] - s.swing[0]) * e + r.yaw + px * 0.1;
@@ -250,6 +269,7 @@ export async function createStage(canvas: HTMLCanvasElement, list: { id: string;
           r.yaw *= Math.exp(-dt * 0.35);
         }
         r.model.set(v.p, t, dt);
+        r.veil.material.uniforms.thin.value = w < 900 ? 1 : 0;
         place(r, v.p, soft.x, soft.y);
         // out along the pointer's line of sight, a little in front of the subject
         up.set(soft.x, -soft.y, 0.5).unproject(r.cam).sub(r.cam.position).normalize();
