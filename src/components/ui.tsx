@@ -182,6 +182,27 @@ export function usePlayhead<T extends HTMLElement>(ref: RefObject<T | null>, on:
     };
   }, [ref, on]);
 }
+/** the pointer over an element, in its own pixels; `on` eases in and out. Fingers don't hover, so they don't count */
+export function useHand<T extends HTMLElement>(ref: RefObject<T | null>) {
+  const hand = useRef({ x: 0, y: 0, on: 0, want: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      const b = el.getBoundingClientRect();
+      Object.assign(hand.current, { x: e.clientX - b.left, y: e.clientY - b.top, want: 1 });
+    };
+    const out = () => (hand.current.want = 0);
+    el.addEventListener("pointermove", move, { passive: true });
+    el.addEventListener("pointerleave", out);
+    return () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", out);
+    };
+  }, [ref]);
+  return hand.current;
+}
 export const smooth = (v: number, a = 0, b = 1) => {
   const x = clamp((v - a) / (b - a));
   return x * x * (3 - 2 * x);

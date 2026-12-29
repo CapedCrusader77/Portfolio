@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { stack } from "../data/site";
 import type { Pane, Stage } from "./work/stage";
-import { Flex, canPlay, clamp, smooth, usePlayhead } from "./ui";
+import { dots, step } from "./ink";
+import { Flex, canPlay, clamp, smooth, useHand, usePlayhead } from "./ui";
 
 const NUMS: [number, string][] = [
   [2, "degrees at the same time"],
@@ -20,7 +21,11 @@ const SAY = "I build AI that explains itself, defences you can test by attacking
 export function About() {
   const [live] = useState(canPlay);
   const ref = useRef<HTMLElement>(null);
-  usePlayhead(ref, live, (at) => {
+  const pin = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const clean = useRef(true);
+  const hand = useHand(pin);
+  usePlayhead(ref, live, (at, _t, dt) => {
     const el = ref.current!;
     // it takes over from the opening scene the moment it's pinned, in the same colour, so there's no seam
     const here = el.getBoundingClientRect().top <= 0.5;
@@ -44,6 +49,20 @@ export function About() {
       const dd = d.firstElementChild!;
       if (dd.textContent !== v) dd.textContent = v;
     });
+    // one dot for every one of them, over each number. A phone has no room for ten thousand
+    const cv = canvas.current!;
+    const busy = s > 1.3 && s < 3.15 && window.innerWidth > 900;
+    if (busy || !clean.current) {
+      clean.current = !busy;
+      hand.on += (hand.want - hand.on) * (1 - Math.exp(-dt * 6));
+      const box = nums[0].parentElement!;
+      dots(
+        cv,
+        NUMS.map(([n], i) => ({ n: busy ? n : 0, x: box.offsetLeft + nums[i].offsetLeft + 4, wide: nums[i].offsetWidth * 0.96, in: smooth(s, 1.5 + i * 0.13, 2.3 + i * 0.13), out: smooth(s, 2.5 + i * 0.05, 3.0 + i * 0.05) })),
+        box.offsetTop - cv.clientHeight * 0.035,
+        hand
+      );
+    }
     el.querySelectorAll<HTMLElement>(".study article").forEach((a, i) => {
       const k = smooth(s, 3.02 + i * 0.22, 3.7 + i * 0.22);
       a.style.transform = `translate(${(1 - k) * 70}vw, 0) skewX(${(1 - k) * -9}deg)`;
@@ -52,7 +71,8 @@ export function About() {
   });
   return (
     <section id="about" className="about" ref={ref} data-live={live || undefined}>
-      <div className="about__pin">
+      <div className="about__pin" ref={pin}>
+        {live && <canvas ref={canvas} className="about__dots" aria-hidden />}
         <p className="about__say">
           {SAY.split(" ").map((w, i) => (
             <span key={i}>{w} </span>
@@ -245,6 +265,9 @@ export function Process() {
   const [live] = useState(canPlay);
   const ref = useRef<HTMLElement>(null);
   const stems = useRef<[number, number][]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const hand = useHand(box);
   useEffect(() => {
     if (!live) return;
     const el = ref.current!;
@@ -257,12 +280,15 @@ export function Process() {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [live]);
-  usePlayhead(ref, live, (s) => {
+  usePlayhead(ref, live, (s, t, dt) => {
     const el = ref.current!;
     const pin = el.firstElementChild as HTMLElement;
     const [w, h] = [pin.clientWidth, pin.clientHeight];
     const now = clamp(Math.floor(s / STEP), 0, STEPS.length - 1);
     pin.style.background = TONE[now % 2];
+    hand.on += (hand.want - hand.on) * (1 - Math.exp(-dt * 6));
+    const part = s / STEP - now;
+    step(canvas.current!, now, TONE[(now + 1) % 2], t, now ? smooth(part, 0, 0.42) : smooth(s, -0.7, 0.2), smooth(part, 0.52, 0.8), hand);
     el.querySelectorAll<HTMLElement>("li").forEach((li, i) => {
       li.style.visibility = i === now ? "visible" : "hidden";
       if (i !== now || !stems.current[i]) return;
@@ -286,6 +312,8 @@ export function Process() {
   });
   return (
     <section ref={ref} className="process" aria-label="How I work" data-live={live || undefined} style={live ? { height: `${(STEPS.length * STEP + 1) * 100}svh` } : undefined}>
+      <div className="process__pin" ref={box}>
+      {live && <canvas ref={canvas} className="process__ink" aria-hidden />}
       <ol>
         {STEPS.map(([t, d, stem], i) => (
           <li key={t} style={{ color: TONE[(i + 1) % 2] }}>
@@ -300,6 +328,7 @@ export function Process() {
           </li>
         ))}
       </ol>
+      </div>
     </section>
   );
 }

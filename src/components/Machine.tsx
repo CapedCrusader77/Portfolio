@@ -786,8 +786,14 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     wall.u.ink.value.set(WALL_INK);
 
     let airRun = 0;
+    let wallRun = 0;
     let hand = 0;
     let handOn = 0;
+    /** 0 to 1: how hard the throttle is held down */
+    let push = 0;
+    /** how sharp the picture is, stepped down on machines that can't keep up */
+    let sharp = 1;
+    let slow = 0;
 
     /* ---------------- loop ---------------- */
     let w = 0;
@@ -817,7 +823,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const r = canvas.getBoundingClientRect();
       w = r.width;
       h = r.height;
-      const pr = Math.min(window.devicePixelRatio, 1.5);
+      const pr = Math.min(window.devicePixelRatio, 1.5) * sharp;
       renderer.setPixelRatio(pr);
       renderer.setSize(w, h, false);
       composer.setPixelRatio(pr);
@@ -875,7 +881,15 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       raf = requestAnimationFrame(render);
       if (!visible || !ready) return;
       frame++;
-      const dt = Math.min(0.05, clock.getDelta());
+      const took = clock.getDelta();
+      const dt = Math.min(0.05, took);
+      // a second or so of slow frames in a row: draw fewer pixels. Never back up again, so it can't flicker between two
+      slow = took > 0.042 && took < 0.5 ? slow + 1 : Math.max(0, slow - 2);
+      if (slow > 40 && sharp > 0.65) {
+        sharp *= 0.8;
+        slow = 0;
+        resize();
+      }
       const t = clock.elapsedTime;
       const pPrev = progress;
       progress += (targetProgress - progress) * (reduce ? 1 : 0.07);
@@ -966,7 +980,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       }
 
       // wheels roll in car mode, then wind down as they become joints
-      const roll = 7 * (1 - stage(progress, 0.03, 0.2)) * dt;
+      push += ((dragging && progress < 0.05 && !reduce ? 1 : 0) - push) * (1 - Math.exp(-dt * (dragging ? 1.6 : 2.6)));
+      const roll = (7 + 26 * push) * (1 - stage(progress, 0.03, 0.2)) * dt;
       spinners.forEach((s) => {
         s.rotation.x -= roll;
       });
@@ -1029,7 +1044,8 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       put(wi, wall.u.b, wall.u.rb);
       wall.u.swap.value = wi ? clamp((progress - WORDS[wi][0]) / 0.022) : 1;
       wall.u.flood.value = flood;
-      wall.u.time.value = reduce ? 0 : t;
+      wallRun += dt * (1 + 5 * push);
+      wall.u.time.value = reduce ? 0 : wallRun;
       wall.u.pa.value = SUNSET;
       wall.u.pb.value = SUNSET;
       floorU.flood.value = flood;
@@ -1049,8 +1065,15 @@ export default function Machine({ intro }: { intro: ReactNode }) {
         lookAt.lerp(eyeAt, stage(into, 0, 0.2));
       }
       const near = dive > 0.2 ? 0.006 : 0.1;
-      if (camera.near !== near) {
+      // flat out, the lens goes wide and the camera trembles
+      const fov = 32 + 6 * push * push;
+      if (push > 0.02) {
+        camera.position.x += Math.sin(t * 61) * 0.004 * push;
+        camera.position.y += Math.sin(t * 73) * 0.004 * push;
+      }
+      if (camera.near !== near || Math.abs(camera.fov - fov) > 0.005) {
         camera.near = near;
+        camera.fov = fov;
         camera.updateProjectionMatrix();
       }
       camera.lookAt(lookAt);
@@ -1066,11 +1089,11 @@ export default function Machine({ intro }: { intro: ReactNode }) {
       const blow = 1 - stage(progress, 0.045, 0.13);
       air.mesh.visible = blow > 0.01 && !inside;
       if (air.mesh.visible) {
-        airRun += dt * (reduce ? 0 : 0.34 + gust * 0.9 + Math.min(0.6, Math.abs(userVel) * 14));
+        airRun += dt * (reduce ? 0 : 0.34 + gust * 0.9 + push * 1.5 + Math.min(0.6, Math.abs(userVel) * 14));
         hand += ((dragging ? 0 : handOn) - hand) * (1 - Math.exp(-dt * 5));
         air.u.t.value = reduce ? 0 : t;
         air.u.run.value = airRun;
-        air.u.amount.value = blow;
+        air.u.amount.value = blow * (1 + 0.9 * push);
         air.u.push.value = hand;
         camera.updateMatrixWorld();
         air.u.eye.value.copy(camera.position);
@@ -1231,7 +1254,7 @@ export default function Machine({ intro }: { intro: ReactNode }) {
     <section ref={sectionRef} id="top" className="machine">
       <div className="machine__stage">
         <Poster />
-        <canvas ref={canvasRef} className="machine__canvas" data-cursor="Drag" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
+        <canvas ref={canvasRef} className="machine__canvas" data-cursor="Drag or hold" role="img" aria-label="A sports car on a launch stage that comes apart and stands up as a robot while you scroll. Drag to turn it around." />
         <div ref={veilRef} className="machine__veil" aria-hidden />
         <div ref={introRef} className="machine__intro">
           {intro}

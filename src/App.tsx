@@ -22,7 +22,7 @@ function Intro() {
         <span className="sr">Gokul A. </span>I build robots that move and AI that actually makes sense.
       </h1>
       <div className="machine__side">
-        <p>AI, cybersecurity and robotics. Studying at VIT Chennai and IIT Madras. Scroll to take the car apart, drag to spin it.</p>
+        <p>AI, cybersecurity and robotics. Studying at VIT Chennai and IIT Madras. Scroll to take the car apart, drag to spin it, hold to floor it.</p>
       </div>
     </>
   );
